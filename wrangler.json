@@ -1,1 +1,5 @@
-{"name":"cookie-run-tanawut","compatibility_date":"2026-06-01","assets":{"directory":"./public"}}
+{
+  "name": "cookie-run-tanawut",
+  "compatibility_date": "2026-06-01",
+  "assets": { "directory": "./public" }
+}
