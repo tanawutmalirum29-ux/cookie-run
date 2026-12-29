@@ -13,21 +13,34 @@ const floor = 386,
 let particles = [],
   messages = [],
   flash = 0;
-export function resetScene() {
+export function resetScene(map) {
   particles = [];
   messages = [];
   flash = 0;
   resize();
+  bakeGround(map);
 }
 export function resize() {
-  const ratio = Math.min(
-    2,
-    Math.max(1, (canvas.getBoundingClientRect().width * devicePixelRatio) / W),
+  // Whole 48:25 increments keep the bitmap and CSS viewport identical in
+  // aspect, even with fractional browser zoom. Assigning width erases a frame.
+  const width = canvas.getBoundingClientRect().width;
+  if (!width) return false;
+  const units = Math.min(
+    40,
+    Math.max(20, Math.ceil((width * devicePixelRatio) / 48)),
   );
-  canvas.width = Math.round(W * ratio);
-  canvas.height = Math.round(H * ratio);
+  const ratio = units / 20;
+  if (
+    canvas.width === units * 48 &&
+    canvas.height === units * 25 &&
+    c.lineJoin === "round"
+  )
+    return false;
+  canvas.width = units * 48;
+  canvas.height = units * 25;
   c.setTransform(ratio, 0, 0, ratio, 0, 0);
   c.lineJoin = c.lineCap = "round";
+  return true;
 }
 function circle(x, y, r, color, ry = r) {
   c.fillStyle = color;
@@ -111,8 +124,11 @@ function sky(r, fx) {
   const m = r.map.index,
     image = !m ? art.village : m < 5 ? art.worlds : art.realms;
   const tile = pos(m - 1, 4);
+  // Crop each panel to the horizon instead of flattening taller scenery.
+  const sw = m ? 828 : image.naturalWidth;
+  const sh = (sw * (floor + 4)) / W;
   const sx = m ? (tile % 2) * 836 + 4 : 0,
-    sy = m ? Math.floor(tile / 2) * 470 + 5 : 0;
+    sy = m ? Math.floor(tile / 2) * 470 + (470 - sh) * 0.46 : 36;
   // Reflect successive landscape panels at the seam, then scroll the nearer
   // decorations independently. Keep busy details behind a thin atmospheric veil.
   const offset = r.x * 0.085,
@@ -124,20 +140,11 @@ function sky(r, fx) {
       c.translate(W, 0);
       c.scale(-1, 1);
     }
-    c.drawImage(
-      image,
-      sx,
-      sy,
-      m ? 828 : 1672,
-      m ? 460 : 740,
-      0,
-      0,
-      W + 1,
-      floor + 4,
-    );
+    c.drawImage(image, sx, sy, sw, sh, 0, 0, W + 1, floor + 4);
     c.restore();
   }
-  const mist = gradient(0, floor, "#30244444", "#fff4d335");
+  const mist = gradient(0, floor, "#2720466b", "#fff2cb65");
+  mist.addColorStop(0.52, "#483a710d");
   c.fillStyle = mist;
   c.fillRect(0, 0, W, floor);
   if (!fx) return;
@@ -156,50 +163,143 @@ function sky(r, fx) {
       );
   }
 }
+// One seamless 84-unit wafer per course. Paint decorative details once per
+// run so they don't add hundreds of paths to each frame on high-DPI phones.
+const tile = document.createElement("canvas");
+const tileSize = 84;
+let groundTexture;
+function bakeGround(m) {
+  const depth = H - floor + 2;
+  tile.width = tileSize * 2;
+  tile.height = depth * 2;
+  const g = tile.getContext("2d");
+  g.scale(2, 2);
+  g.lineWidth = 3;
+  g.lineJoin = g.lineCap = "round";
+  function rect(x, y, w, h, r, color) {
+    g.beginPath();
+    g.roundRect(x, y, w, h, r);
+    g.fillStyle = color;
+    g.fill();
+  }
+  function line(color, ...points) {
+    g.strokeStyle = color;
+    g.beginPath();
+    for (const [x, y] of points) g.lineTo(x, y);
+    g.stroke();
+  }
+  function dot(x, y, r, color) {
+    g.fillStyle = color;
+    g.beginPath();
+    g.arc(x, y, r, 0, tau);
+    g.fill();
+  }
+  rect(0, 0, 84, depth, 0, m.base);
+  rect(1, 5, 82, 110, 10, m.wall);
+  rect(5, 24, 74, 83, 9, "#ffffff38");
+  rect(5, 21, 74, 83, 9, m.base);
+  rect(8, 24, 68, 78, 7, m.wall);
+  const shade = "#44122961",
+    light = "#ffffff66";
+  switch (m.id) {
+    case "bakery":
+      for (const [x, y, r] of [
+        [25, 57, 7],
+        [47, 78, 11],
+        [61, 53, 5],
+        [18, 87, 4],
+      ]) {
+        dot(x, y + 2, r, light);
+        dot(x, y, r, m.base);
+        dot(x - 1, y - 2, r * 0.6, shade);
+      }
+      break;
+    case "candy":
+      for (let i = 0; i < 3; i++) {
+        const x = i * 21;
+        line(m.icing, [17 + x, 89], [29 + x, 50]);
+        line(light, [21 + x, 89], [33 + x, 50]);
+      }
+      break;
+    case "icecream":
+      for (const angle of [0, Math.PI / 3, -Math.PI / 3]) {
+        g.save();
+        g.translate(42, 70);
+        g.rotate(angle);
+        line(light, [0, -23], [0, 23]);
+        for (const k of [-1, 1])
+          line(light, [-6, k * 17], [0, k * 12], [6, k * 17]);
+        g.restore();
+      }
+      break;
+    case "forest":
+      for (const x of [20, 42, 64]) {
+        line(shade, [x, 39], [x - 4, 57], [x + 4, 83], [x, 99]);
+        line(light, [x + 4, 39], [x, 57], [x + 8, 83]);
+      }
+      break;
+    case "lava":
+      rect(9, 31, 66, 70, 6, m.base);
+      line(m.wall, [23, 33], [40, 58], [28, 67], [62, 99]);
+      line("#ffb529", [40, 58], [53, 64], [73, 51]);
+      break;
+    case "space":
+      dot(42, 69, 19, m.base);
+      dot(40, 66, 15, m.wall);
+      g.strokeStyle = m.icing;
+      g.beginPath();
+      g.ellipse(42, 69, 28, 6, -0.45, 0, tau);
+      g.stroke();
+      dot(19, 51, 3, light);
+      dot(64, 87, 2, light);
+      break;
+    case "island":
+      for (const x of [14, 34, 54]) {
+        line(shade, [x, 51], [x + 16, 68], [x, 87]);
+        line(light, [x + 16, 51], [x, 68], [x + 16, 87]);
+      }
+      break;
+    case "lantern":
+      rect(37, 35, 10, 60, 2, m.base);
+      rect(21, 48, 42, 37, 14, m.base);
+      rect(25, 50, 34, 32, 12, m.wall);
+      rect(34, 50, 16, 32, 7, m.icing);
+      break;
+    case "clock":
+      dot(42, 69, 24, m.base);
+      dot(42, 69, 20, m.icing);
+      line(m.base, [42, 55], [42, 69], [52, 76]);
+      dot(42, 69, 3, m.base);
+      break;
+  }
+  rect(0, 0, 84, 24, 0, m.base);
+  rect(0, 4, 84, 17, 0, m.icing);
+  for (const [x, d] of [
+    [14, 15],
+    [42, 23],
+    [70, 12],
+  ]) {
+    rect(x - 14, 10, 28, d + 13, 14, m.base);
+    rect(x - 14, 7, 28, d + 13, 14, m.icing);
+    rect(x - 10, 14, 6, d - 3, 3, light);
+  }
+  rect(0, 0, 84, 4, 0, "#472236");
+  rect(0, 4, 84, 6, 0, "#fff7d7");
+  rect(24, 12, 12, 4, 2, m.wall);
+  rect(54, 15, 9, 4, 2, "#fffa");
+  const shadow = g.createLinearGradient(0, 28, 0, depth);
+  shadow.addColorStop(0, "#250e2200");
+  shadow.addColorStop(1, "#240e2399");
+  rect(0, 28, 84, depth - 28, 0, shadow);
+  groundTexture = c.createPattern(tile, "repeat-x");
+}
 function ground(r) {
-  const m = r.map;
-  c.fillStyle = m.base;
-  c.fillRect(0, floor, W, H - floor);
-  for (let x = -pos(r.x, 84); x < W; x += 84) {
-    box(x + 1, floor + 4, 82, 112, 12, m.wall, m.base, 3);
-    box(x + 8, floor + 20, 68, 76, 10, null, "#39192146", 4);
-    if (m.index === 5 || m.index === 2) {
-      path(
-        [
-          [x + 6, floor + 48],
-          [x + 34, floor + 16],
-          [x + 64, floor + 16],
-          [x + 18, floor + 76],
-        ],
-        "#fff3",
-      );
-    } else if (m.index === 3 || m.index === 6) {
-      for (let n = 0; n < 3; n++)
-        box(x + 14 + 22 * n, floor + 36 + n * 5, 6, 39, 3, m.base + "88");
-    } else {
-      circle(x + 42, floor + 66, 12, m.base + "88");
-      circle(x + 22, floor + 45, 6, m.base + "77");
-      circle(x + 61, floor + 55, 5, "#fff4");
-    }
-  }
-  c.fillStyle = m.icing;
-  c.fillRect(0, floor, W, 19);
-  for (let x = -pos(r.x, 84); x < W; x += 84) {
-    for (let n = 0; n < 3; n++) {
-      const y = floor + 21;
-      const h = [14, 22, 11][n];
-      circle(x + 14 + n * 28, y, 15, m.base, h + 3);
-      circle(x + 14 + n * 28, y - 1, 15, m.icing, h);
-    }
-    box(x + 7, floor + 11, 16, 5, 3, "#fff7");
-    box(x + 51, floor + 14, 8, 5, 3, m.wall);
-  }
-  c.fillStyle = "#472236";
-  c.fillRect(0, floor - 2, W, 4);
-  c.fillStyle = "#fffaec";
-  c.fillRect(0, floor + 2, W, 6);
-  c.fillStyle = gradient(floor + 28, 80, "#250e2200", "#240e2399");
-  c.fillRect(0, floor + 28, W, 80);
+  c.save();
+  c.translate(-pos(r.x, tileSize), floor - 2);
+  c.scale(0.5, 0.5);
+  c.fillStyle = groundTexture;
+  c.fillRect(0, 0, (W + tileSize) * 2, tile.height);
+  c.restore();
 }
 function arrow(x, y, dir) {
   const points = [
@@ -261,6 +361,12 @@ function block(o, x, m) {
       );
     }
     box(l - 4, y - 111, w + 8, 19, 8, m.icing, edge, 4);
+    box(l + 3, y - 108, w - 6, 5, 2, "#fff9");
+    for (const xx of [l + 12, l + w - 12]) {
+      circle(xx, y - 84, 5, edge);
+      circle(xx, y - 85, 3, "#fff8cf");
+    }
+    circle(x, y - 55, 25, "#fff1bd");
     circle(x, y - 55, 22, "#722034");
     arrow(x, y - 61, -1);
     arrow(x, y - 49, -1);
@@ -294,9 +400,25 @@ function block(o, x, m) {
     circle(x - 10, y - 7, 5, "#fff3bb");
     circle(x + 12, y, 4, "#fff3bb");
   }
-  if (m.index === 8) {
-    circle(x, y + h * 0.57, 20, edge);
-    circle(x, y + h * 0.57, 17, m.icing);
+  if (m.id === "candy" || m.id === "lantern") {
+    for (let j = l + 5; j < l + w - 6; j += 14)
+      path(
+        [
+          [j, y + 12],
+          [j + 7, y + 3],
+        ],
+        null,
+        "#ff638b",
+        5,
+      );
+  }
+  if (m.id === "lava") {
+    for (const xx of [l + 7, l + w - 7])
+      box(xx - 2, y + 17, 4, h - 21, 2, "#ff8b24");
+  }
+  if (m.id === "clock" || o.k === "D") {
+    circle(x, y + h * 0.56 - 6, 22, m.icing);
+    circle(x, y + h * 0.56 - 6, 19, edge);
   }
   arrow(x, y + h * 0.56, 1);
   if (o.k === "D") arrow(x, y + h * 0.56 - 17, 1);
@@ -308,6 +430,7 @@ function jelly(x, y, special) {
     circle(xx, y - 7, 6, dark);
     circle(xx, y - 7, 4, tint);
   }
+  circle(x, y, 13.8, "#fff3c6", 13.3);
   circle(x, y, 12.5, dark, 12);
   circle(x, y, 10.5, tint, 10);
   circle(x, y - 2, 9, special ? "#ebaeff" : "#ff8295", 7);
@@ -318,9 +441,13 @@ function pickup(o, x, r) {
   const y = floor - o.y,
     k = o.k;
   if (k === "B" || (k === "C" && power(r) === 1)) jelly(x, y, power(r) === 1);
-  else if (k === "C") loot(15, x, y, 29);
-  else if (k === "star") loot(7, x, y, 32);
-  else {
+  else if (k === "C") {
+    circle(x, y, 14, power(r) === 0 ? "#ffff73" : "#fff8d6");
+    loot(15, x, y, 29);
+  } else if (k === "star") {
+    circle(x, y, 17, "#fffbe594");
+    loot(7, x, y, 32);
+  } else {
     const size = k === "H" ? 52 : k === "h" ? 40 : 45;
     circle(x, y, size * 0.58, "#fff8bd88");
     circle(x, y, size * 0.45, "#fff8bd");
@@ -373,10 +500,22 @@ function player(r, fx, color) {
         sparkle(Math.sin(t * tau) * 56, Math.cos(t * tau) * 50 - 41, 8, tint);
       }
       circle(0, -40, 54, tint + "65");
-      if (a === 2)
+      if (a === 0 || a === 3) {
+        const phase = r.t * 2.7;
+        for (let j = 0; j < 3; j++) {
+          const angle = phase + (j * tau) / 3;
+          loot(
+            a === 0 ? 15 : 7,
+            Math.cos(angle) * 52,
+            Math.sin(angle) * 50 - 42,
+            21,
+          );
+        }
+      }
+      if (a === 2 || a === 5)
         for (let i = 2; i >= 1; i--) {
           c.save();
-          c.translate(-32 * i, 0);
+          c.translate(-32 * i, a === 5 ? Math.sin(r.t * 6 + i) * 10 : 0);
           runnerSprite(r, 0.23);
           c.restore();
         }
@@ -390,7 +529,13 @@ function player(r, fx, color) {
   }
   runnerSprite(
     r,
-    !active && r.immune > r.t && Math.floor(r.t * 12) % 2 ? 0.45 : 1,
+    !active && r.immune > r.t
+      ? fx
+        ? 0.67 + 0.2 * Math.sin(r.t * 16)
+        : 0.7
+      : a === 5
+        ? 0.78
+        : 1,
   );
   c.restore();
   const petY = floor - 97 + Math.sin(r.t * 5) * 7 - r.y * 0.62;
@@ -398,23 +543,25 @@ function player(r, fx, color) {
   if (r.magnet > r.t) loot(6, runner - 103, petY - 17, 26);
 }
 function effects(r, dt, fx) {
-  for (const e of r.events) {
-    if (e.text) messages.push({ ...e, time: 0 });
-    if (e.type === "damage") flash = 0.25;
-    if (!fx) continue;
-    const count = e.text ? 18 : e.type === "jump" ? 7 : 3;
-    for (let i = 0; i < count; i++) {
-      const angle = Math.random() * tau;
-      particles.push({
-        x: e.x + runner,
-        y: floor - e.y,
-        vx: Math.cos(angle) * 125 - 82,
-        vy: Math.sin(angle) * 135 - 72,
-        color: e.color,
-        ttl: e.text ? 0.64 : 0.26,
-      });
+  // Resizes redraw the paused frame without consuming pending input effects.
+  if (dt > 0)
+    for (const e of r.events) {
+      if (e.text) messages.push({ ...e, time: 0 });
+      if (e.type === "damage") flash = 0.25;
+      if (!fx) continue;
+      const count = e.text ? 18 : e.type === "jump" ? 7 : 3;
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * tau;
+        particles.push({
+          x: e.x + runner,
+          y: floor - e.y,
+          vx: Math.cos(angle) * 125 - 82,
+          vy: Math.sin(angle) * 135 - 72,
+          color: e.color,
+          ttl: e.text ? 0.64 : 0.26,
+        });
+      }
     }
-  }
   for (const p of particles) {
     p.ttl -= dt;
     p.x += p.vx * dt;
@@ -427,7 +574,7 @@ function effects(r, dt, fx) {
   messages.forEach((m, i) => {
     c.save();
     c.globalAlpha = Math.min(1, (1 - m.time) * 3);
-    label(m.text, 420, 134 + 42 * i - 26 * m.time, 31, m.color);
+    label(m.text, 345, 119 + 35 * i - (fx ? 16 * m.time : 0), 26, m.color);
     c.restore();
   });
   if (flash > 0 && fx) {
@@ -436,8 +583,9 @@ function effects(r, dt, fx) {
   }
   flash -= dt;
 }
-export function draw(r, dt, save) {
-  sky(r, save.fx);
+export function draw(r, dt, save, reducedMotion) {
+  const fx = save.fx && !reducedMotion;
+  sky(r, fx);
   ground(r);
   for (const o of r.blocks) {
     const x = runner + o.x - r.x;
@@ -463,13 +611,15 @@ export function draw(r, dt, save) {
     if (x > W + 44) break;
     if (!o.done && x > -40) pickup(o, x, r);
   }
-  player(r, save.fx, save.color);
+  player(r, fx, save.color);
   if (r.t < 1.85) {
     c.save();
     c.globalAlpha = Math.min(1, (1.85 - r.t) * 3);
-    label("0" + (1 + r.map.index) + "  " + r.map.name, 505, 140, 34, "#fff6c1");
-    label(r.map.hint, 505, 175, 21, "#fff");
+    c.font = "700 21px Mitr, sans-serif";
+    const w = c.measureText(r.map.hint).width + 44;
+    box(480 - w / 2, 95, w, 43, 21, "#3a1326cc", "#fff3b1", 2);
+    label(r.map.hint, 480, 124, 21, "#fff8cf");
     c.restore();
   }
-  effects(r, dt, save.fx);
+  effects(r, dt, fx);
 }

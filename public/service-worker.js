@@ -1,6 +1,6 @@
 // Change the version with each release. Install atomically so a failed
 // download never replaces the last playable version.
-const version = "rush-v2.1.1";
+const version = "rush-v2.2.0";
 const assets = [
   "/",
   "/style.css",

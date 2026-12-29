@@ -15,8 +15,8 @@
     <link rel="preload" href="/art/village.webp" as="image" />
   </head>
   <body>
-    <main id="home">
-      <div id="backdrop"></div>
+    <main id="home" inert>
+      <div id="backdrop"><div id="scenery"></div></div>
       <img class="logo" alt="Crumb Rush" src="/art/logo.webp" />
       <header>
         <button id="profile" aria-label="โปรไฟล์นักวิ่ง"></button>
@@ -38,13 +38,13 @@
         <i></i><i></i><i></i>
       </div>
       <div id="dock">
-        <section id="team">
+        <section id="team" aria-label="จัดทีม">
           <button id="sets"></button>
           <button id="hero" class="slot"></button>
           <button id="pet" class="slot"></button>
           <button id="gear" class="slot"></button>
         </section>
-        <section id="course">
+        <section id="course" aria-label="เลือกด่าน">
           <button id="prev" aria-label="ด่านก่อนหน้า"></button>
           <button id="route"></button>
           <button id="next" aria-label="ด่านถัดไป"></button>
@@ -57,10 +57,10 @@
     </main>
     <div id="play" hidden>
       <section id="field">
-        <canvas width="960" height="500"></canvas>
+        <canvas width="960" height="500" aria-label="สนามวิ่ง"></canvas>
         <div id="hud">
           <div>
-            <div id="life">
+            <div id="life" role="meter" aria-label="พลังชีวิต" aria-valuemin="0">
               <div></div>
               <span></span>
             </div>
@@ -75,16 +75,20 @@
           </div>
           <button id="pause" class="round" aria-label="พักเกม"></button>
         </div>
-        <div id="progress"><i></i></div>
+        <div id="progress" aria-hidden="true"><i></i></div>
         <div id="skill" role="timer"></div>
         <div id="controls">
-          <button id="jump" data-key="Space"><b>กระโดด</b></button>
+          <button id="jump" aria-keyshortcuts="Space ArrowUp" data-key="Space">
+            <b>กระโดด</b>
+          </button>
 
-          <button id="slide" data-key="↓"><b>สไลด์</b></button>
+          <button id="slide" aria-keyshortcuts="ArrowDown" data-key="↓">
+            <b>สไลด์</b>
+          </button>
         </div>
       </section>
     </div>
-    <section id="turn">
+    <section id="turn" hidden>
       <img src="/art/logo.webp" alt="Crumb Rush" />
       <svg
         viewBox="0 0 128 128"
@@ -104,9 +108,17 @@
         />
       </svg>
       <h1>หมุนจอเป็นแนวนอน</h1>
-      <p>เกมนี้เล่นในแนวนอนเท่านั้น</p>
-      <button id="rotate" class="action">เปิดเต็มจอ</button>
+      <p>เมื่อหมุนจอแล้วจะแสดงสนามวิ่ง</p>
+      <button id="rotate" class="action green">เปิดเต็มจอ</button>
+      <button id="cancelTurn" class="action">กลับล็อบบี้</button>
     </section>
+    <div id="loading" role="status">
+      <div>
+        <strong id="loadMessage">กำลังเตรียมสนาม…</strong>
+        <div class="track"><i id="loaded"></i></div>
+        <button id="retryArt" class="action green" hidden>ลองอีกครั้ง</button>
+      </div>
+    </div>
     <dialog></dialog>
     <div id="toast" hidden role="status"></div>
     <script type="module" src="/rush.js"></script>

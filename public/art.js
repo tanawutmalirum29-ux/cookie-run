@@ -13,6 +13,9 @@ const paths = {
   check: "M4 12l5 5L20 6",
   jump: "M5 12l7-7 7 7M12 6v14",
   slide: "M5 10l7 7 7-7M12 4v12M5 21h14",
+  heart:
+    "M12 21C8 17 2 13 2 8a5.4 5.4 0 0 1 10-2 5.4 5.4 0 0 1 10 2c0 5-6 9-10 13Z",
+  flag: "M5 21V4l5-1c3 0 4 3 10 1v10c-6 2-7-1-10-1l-5 1",
   pause: "M8 5v14M16 5v14",
 };
 export const svg = (name) =>
@@ -20,7 +23,8 @@ export const svg = (name) =>
 export function sprite(i, hero = false) {
   const n = hero ? 3 : 4,
     rows = hero ? 2 : 4;
-  return `<span aria-hidden="true" class="sprite ${hero ? "cookie" : "loot"}" style="background-position:${((i % n) * 100) / (n - 1)}% ${(Math.floor(i / n) * 100) / (rows - 1)}%"></span>`;
+  // The tip of the matcha scarf crosses the atlas boundary into cell 1.
+  return `<span aria-hidden="true" class="sprite ${hero ? "cookie hero-" + i : "loot"}" style="background-position:${((i % n) * 100) / (n - 1)}% ${(Math.floor(i / n) * 100) / (rows - 1)}%"></span>`;
 }
 const shapes = [
   '<path fill="#ee5520" d="M34 35L20 9l23 6 12-9 22 5-14 24c48 51 19 60-16 60S-9 79 34 35Z"/><path fill="#ffc127" d="M28 30h41v12H28z"/><circle fill="#ffcc19" cx="49" cy="66" r="21"/><path fill="#fff685" stroke-width="2" d="m49 50 5 10 11 1-8 8 2 11-10-5-10 5 2-11-8-8 11-1Z"/>',
@@ -45,13 +49,23 @@ export function image(name) {
     img.src = globalThis.crumbArt?.[name] || "/art/" + name + ".webp";
     loading[name] = img.decode().then(
       () => true,
-      () => false,
+      () => {
+        delete loading[name];
+        return false;
+      },
     );
   }
   return loading[name];
 }
-export function loadArt() {
-  return Promise.all(["loot", "village", "worlds", "realms"].map(image)).then(
-    (ok) => ok.every(Boolean),
+export async function loadArt(onProgress) {
+  const names = ["village", "logo", "heroes", "loot", "worlds", "realms"];
+  let done = 0;
+  const loaded = await Promise.all(
+    names.map(async (name) => {
+      const ok = await image(name);
+      onProgress(++done / names.length);
+      return ok;
+    }),
   );
+  return loaded.every(Boolean);
 }

@@ -29,9 +29,14 @@ import { draw, resetScene, resize } from "./scene.js";
 import { sound, unlock } from "./sound.js";
 
 const $ = (id) => document.getElementById(id);
-const dialog = document.querySelector("dialog"),
-  fmt = (n) => n.toLocaleString("en-US");
-const artReady = loadArt();
+const dialog = document.querySelector("dialog");
+const fmt = new Intl.NumberFormat("en-US").format;
+const shortNumber = new Intl.NumberFormat("en-US", { notation: "compact" })
+  .format;
+const compact = (n) => (n >= 1e6 ? shortNumber(n) : fmt(n));
+const motion = matchMedia("(prefers-reduced-motion: reduce)");
+const portrait = matchMedia("(orientation: portrait)");
+const toast = $("toast");
 let save,
   storageOK = true,
   offline = "กำลังจัดเก็บไฟล์เกม…",
@@ -54,11 +59,16 @@ function persist() {
   }
 }
 function notify(message) {
-  $("toast").textContent = message;
-  $("toast").hidden = false;
+  // A modal is in the browser's top layer. Keep feedback above its backdrop.
+  (dialog.open ? dialog : document.body).append(toast);
+  toast.textContent = message;
+  toast.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => ($("toast").hidden = true), 2400);
+  toastTimer = setTimeout(() => (toast.hidden = true), 2400);
 }
+dialog.addEventListener("close", () => {
+  if (!dialog.open) document.body.append(toast);
+});
 document.addEventListener("pointerdown", () => {
   if (save.sound) unlock();
 });
@@ -72,7 +82,7 @@ document.addEventListener(
 );
 const coin = (n) => `<span class="cost">${sprite(15)}${fmt(n)}</span>`;
 const medal = (row) =>
-  `<span class="medals">${row.map((on) => `<i class="${on ? "won" : ""}">★</i>`).join("")}</span>`;
+  `<span class="medals" role="img" aria-label="${row.length === 1 ? (row[0] ? "สำเร็จ" : "ยังไม่สำเร็จ") : "ดาว " + row.filter(Boolean).length + " จาก 3"}">${row.map((on) => `<i class="${on ? "won" : ""}">★</i>`).join("")}</span>`;
 const level = () => 1 + Math.floor(save.xp / 500);
 function init() {
   for (const [id, i, name] of [
@@ -90,92 +100,155 @@ function init() {
   $("jump").insertAdjacentHTML("afterbegin", svg("jump"));
   $("slide").insertAdjacentHTML("afterbegin", svg("slide"));
   $("coins").innerHTML = sprite(15) + "<b></b>";
-  $("life").insertAdjacentHTML("afterbegin", "<b>♥</b>");
+  $("life").insertAdjacentHTML("afterbegin", svg("heart"));
+  $("meters").innerHTML = svg("flag") + "<b></b>";
   $("hero").onclick = $("model").onclick = () => choose("hero");
   $("pet").onclick = $("buddy").onclick = () => choose("pet");
   $("gear").onclick = gearMenu;
   $("prev").onclick = () => changeMap(save.map - 1);
   $("next").onclick = () => changeMap(save.map + 1);
   $("route").onclick = () => courses();
-  $("sets").onclick = teams;
+  $("sets").onclick = () => teams();
   $("start").onclick = start;
   $("record").onclick = $("board").onclick = records;
   $("wallet").onclick = $("shop").onclick = shop;
   $("missions").onclick = missions;
   $("profile").onclick = profile;
   $("settings").onclick = settings;
-  $("audio").onclick = () => {
-    save.sound = !save.sound;
-    if (save.sound) {
-      unlock();
-      sound("click");
-    }
-    home();
-  };
+  $("audio").onclick = toggleAudio;
   home();
+  prepare();
+}
+async function prepare() {
+  $("home").inert = true;
+  $("retryArt").hidden = true;
+  $("loadMessage").textContent = "กำลังเตรียมสนาม…";
+  fill($("loaded"), 0);
+  const ok = await loadArt((part) => fill($("loaded"), part));
+  if (!ok) {
+    $("loadMessage").textContent = "โหลดภาพไม่ครบ โปรดตรวจการเชื่อมต่อ";
+    $("retryArt").hidden = false;
+    $("retryArt").onclick = prepare;
+    $("retryArt").focus();
+    return;
+  }
+  for (const logo of document.querySelectorAll(".logo, #turn img"))
+    if (!logo.naturalWidth) logo.src = logo.src;
+  $("home").inert = false;
+  $("loading").hidden = true;
 }
 // Brief five-frame gestures alternate with the full-resolution lobby artwork.
 let idleTimer;
 function idle(hero) {
-  clearTimeout(idleTimer);
   const model = $("model");
+  if (model.dataset.hero === String(hero) && idleTimer) return;
+  model.dataset.hero = hero;
+  clearTimeout(idleTimer);
   model.innerHTML =
     sprite(hero, true) + '<canvas hidden width="380" height="380"></canvas>';
   const canvas = model.lastElementChild;
   function gesture(t = 0) {
-    if (state !== "home" || !canvas.isConnected) return;
+    if (!canvas.isConnected) return;
+    idleTimer = null;
     const active =
-      t < 5 && !dialog.open && !portrait.matches && !document.hidden;
+      t < 5 &&
+      state === "home" &&
+      !dialog.open &&
+      !motion.matches &&
+      !document.hidden;
     model.firstElementChild.hidden = active;
     canvas.hidden = !active;
     if (active) portraitFrame(canvas, hero, IDLE, t);
+    if (state !== "home" || motion.matches) return;
     idleTimer = setTimeout(
       () => gesture(active ? t + 1 : 0),
       active ? [240, 150, 150, 480, 200][t] : 3500,
     );
   }
   image("runner" + hero).then((ok) => {
-    if (ok && canvas.isConnected) idleTimer = setTimeout(gesture, 3400);
+    if (ok && canvas.isConnected && !motion.matches)
+      idleTimer = setTimeout(gesture, 3400);
   });
+}
+motion.addEventListener("change", () => {
+  if (state === "home") {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+    idle(save.team.hero);
+  }
+});
+function toggleAudio() {
+  save.sound = !save.sound;
+  if (save.sound) {
+    unlock();
+    sound("click");
+  }
+  showAudio();
+  persist();
+}
+function showAudio() {
+  $("audio").innerHTML = svg(save.sound ? "sound" : "mute");
+  $("audio").setAttribute("aria-pressed", save.sound);
+}
+function showWallet() {
+  $("wallet").setAttribute("aria-label", fmt(save.bank) + " เหรียญ • ร้านค้า");
+  $("wallet").innerHTML =
+    sprite(15) + "<b>" + compact(save.bank) + "</b><i>" + svg("plus") + "</i>";
+  $("missions").classList.toggle(
+    "dot",
+    quests.some((_, i) => available(i) > 0),
+  );
 }
 function home() {
   state = "home";
+  $("home").inert = false;
   $("home").hidden = false;
   $("play").hidden = true;
-  const { team, map, bank, name, xp } = save,
-    { hero, pet, gear } = team;
-  const m = maps[map],
-    preset = sets[setIndex(team)];
+  const { team, map, name, xp } = save,
+    { hero, pet } = team;
   $("profile").innerHTML =
     `<div class="portrait">${sprite(hero, true)}</div><div><strong></strong><span class="xp"><i style="width:${(xp % 500) / 5}%"></i></span></div><span class="lv">Lv. ${level()}</span>`;
   $("profile").querySelector("strong").textContent = name;
-  $("wallet").innerHTML =
-    sprite(15) + "<b>" + fmt(bank) + "</b><i>" + svg("plus") + "</i>";
-  $("audio").innerHTML = svg(save.sound ? "sound" : "mute");
-  $("audio").setAttribute("aria-pressed", save.sound);
-  $("missions").classList.toggle(
-    "dot",
-    quests.some((_, i) => available(i)),
-  );
+  $("profile").setAttribute("aria-label", name + " เลเวล " + level());
+  showWallet();
+  showAudio();
   idle(hero);
   $("buddy").innerHTML = sprite(pet);
   $("hero").innerHTML = sprite(hero, true) + "<b>คุกกี้</b>";
   $("pet").innerHTML = sprite(pet) + "<b>สัตว์เลี้ยง</b>";
+  showGear();
+  changeMap(map);
+}
+function showGear() {
+  const gear = save.team.gear;
+  const preset = sets[setIndex(save.team)];
   $("gear").innerHTML =
-    (gear.length ? treasure(gear[0]) : svg("plus")) +
-    "<b>สมบัติ</b>" +
-    (gear.length > 1 ? "<small>+" + (gear.length - 1) + "</small>" : "");
+    (gear.length
+      ? `<span class="equipped">${gear.map(treasure).join("")}</span>`
+      : svg("plus")) + "<b>สมบัติ</b>";
+  $("gear").setAttribute("aria-label", "สมบัติ " + gear.length + " จาก 3 ชิ้น");
   $("sets").innerHTML =
     svg("switch") + "<b>" + (preset ? "เซ็ต" + preset.name : "จัดเซ็ต") + "</b>";
-  $("route").innerHTML =
-    `<div class="preview" style="${landscape(map)}"></div><span>ด่าน 0${map + 1}</span><strong>${m.name}</strong>`;
-  $("record").innerHTML =
-    sprite(12) + "<span>สูงสุด</span><b>" + fmt(save.records[map].best) + "</b>";
-  persist();
 }
 function changeMap(index) {
-  save.map = (index + maps.length) % maps.length;
-  home();
+  const map = (index + maps.length) % maps.length;
+  save.map = map;
+  const m = maps[map],
+    record = save.records[map];
+  const background = landscape(map);
+  if ($("home").dataset.map !== String(map)) {
+    $("home").dataset.map = map;
+    $("scenery").style.cssText = background;
+    $("scenery").animate?.([{ opacity: 0.55 }, { opacity: 1 }], {
+      duration: motion.matches ? 0 : 230,
+    });
+  }
+  $("route").innerHTML =
+    `<div class="preview" style="${background}"></div><span class="badge">ด่าน 0${map + 1}</span>${medal(record.stars)}<strong>${m.name}</strong>`;
+  $("record").setAttribute("aria-label", "คะแนนสูงสุด " + fmt(record.best));
+  $("record").innerHTML =
+    sprite(12) + "<span>สูงสุด</span><b>" + compact(record.best) + "</b>";
+  persist();
 }
 function close() {
   if (dialog.open) dialog.close();
@@ -183,7 +256,8 @@ function close() {
 function panel(title, content, handlers, allow = true) {
   const scroll = dialog.querySelector(".scroll")?.scrollTop || 0;
   const same = dialog.querySelector("h2")?.textContent === title && dialog.open;
-  dialog.innerHTML = `<div class="pane"><h2>${title}</h2>${allow ? '<button class="round close" data-act="close" aria-label="ปิด">' + svg("close") + "</button>" : ""}<div class="scroll">${content}</div></div>`;
+  const focused = same && document.activeElement.dataset.act;
+  dialog.innerHTML = `<div class="pane"><h2>${title}</h2>${allow ? '<button class="round close" data-act="close" aria-label="ปิด">' + svg("close") + "</button>" : ""}<div class="scroll" tabindex="0" role="region" aria-label="${title}">${content}</div></div>`;
   dialog.setAttribute("aria-label", title);
   dialog.onclick = (e) => {
     if (e.target === dialog && allow) return close();
@@ -194,11 +268,20 @@ function panel(title, content, handlers, allow = true) {
     handlers[act]?.(Number(n));
   };
   dialog.oncancel = (e) => {
-    if (!allow) e.preventDefault();
+    if (allow) return;
+    e.preventDefault();
+    if (handlers.back) handlers.back();
+    else if (handlers.resume && !portrait.matches) handlers.resume();
   };
-  if (portrait.matches) reopen = true;
-  else if (!dialog.open) dialog.showModal();
-  dialog.querySelector(".scroll").scrollTop = same ? scroll : 0;
+  if (!dialog.open) dialog.showModal();
+  if (!toast.hidden) dialog.append(toast);
+  const area = dialog.querySelector(".scroll");
+  const target =
+    focused && dialog.querySelector(`[data-act="${focused}"]:enabled`);
+  (target || dialog.querySelector(".close, .green:enabled") || area).focus({
+    preventScroll: true,
+  });
+  area.scrollTop = same ? scroll : 0;
 }
 const action = (id, text, main = false, disabled = false) =>
   `<button data-act="${id}" class="action ${main ? "green" : ""}" ${disabled ? "disabled" : ""}>${text}</button>`;
@@ -209,14 +292,16 @@ const line = (a, b) =>
   `<div class="row"><strong>${a}</strong><span>${b}</span></div>`;
 function choose(k) {
   const hero = k === "hero";
+  const equipped = (i) =>
+    save.team.gear.includes(i) ? value(i, save.levels) : 0;
   panel(
     hero ? "เลือกคุกกี้" : "เลือกสัตว์เลี้ยง",
     '<div class="grid">' +
       (hero ? heroes : pets)
         .map((item, i) => {
           const selected = save.team[k] === i;
-          return `<button class="pick ${selected ? "chosen" : ""}" data-act="pick:${i}">${sprite(i, hero)}<div><strong>${hero ? item.name : item[0]}</strong>
-  ${hero ? `<small>♥ ${item.hp} HP • อัตโนมัติทุก ${item.cd} วิ</small><b>${item.skill} ${item.duration ? " • " + item.duration + " วิ" : ""}</b>` : ""}
+          return `<button class="pick ${selected ? "chosen" : ""}" aria-pressed="${selected}" data-act="pick:${i}">${sprite(i, hero)}<div><strong>${hero ? item.name : item[0]}</strong>
+  ${hero ? `<small>♥ ${item.hp + equipped(8)} HP · อัตโนมัติทุก ${item.cd - equipped(5)} วิ</small><b class="ability">${item.skill} · ${item.duration ? item.duration + " วิ" : "ทันที"}</b>` : ""}
   <p>${hero ? item.desc : item[1]}</p></div>${check(selected)}</button>`;
         })
         .join("") +
@@ -234,13 +319,13 @@ function gearMenu() {
   const gear = save.team.gear;
   panel(
     "สมบัติ",
-    `<div class="row"><strong>ใส่ได้ 3 ชิ้น • แตะซ้ำเพื่อถอด</strong>${coin(save.bank)}</div><div class="grid">` +
+    `<div class="row inventory"><strong>ใส่แล้ว ${gear.length}/3 · แตะซ้ำเพื่อถอด</strong>${coin(save.bank)}</div><div class="grid">` +
       relics
         .map(([name, desc, , , unit], i) => {
           const selected = gear.includes(i),
             lv = save.levels[i],
             cost = price(lv);
-          return `<div class="relic"><button class="pick ${selected ? "chosen" : ""}" data-act="pick:${i}">${treasure(i)}<div><strong>${name}</strong><small>Lv. ${lv + 1}</small><p>${desc} ${value(i, save.levels)}${unit}</p></div>${check(selected)}</button>
+          return `<div class="relic"><button class="pick ${selected ? "chosen" : ""}" aria-pressed="${selected}" data-act="pick:${i}">${treasure(i)}<div><strong>${name}</strong><small>Lv. ${lv + 1}</small><p>${desc} ${value(i, save.levels)}${unit}</p></div>${check(selected)}</button>
   ${cost ? action("up:" + i, "อัปเกรด " + coin(cost), false, save.bank < cost) : "<b>เลเวลสูงสุด</b>"}</div>`;
         })
         .join("") +
@@ -249,11 +334,11 @@ function gearMenu() {
       pick: (i) => {
         if (gear.includes(i)) gear.splice(gear.indexOf(i), 1);
         else if (gear.length === 3) {
-          dialog.querySelector(".row strong").textContent =
-            "ช่องเต็ม • ถอดสมบัติเดิมก่อน";
+          notify("ช่องเต็ม • ถอดสมบัติเดิมก่อน");
           return;
         } else gear.push(i);
-        home();
+        showGear();
+        persist();
         gearMenu();
       },
       up: (i) => {
@@ -261,24 +346,40 @@ function gearMenu() {
         if (cost && save.bank >= cost) {
           save.bank -= cost;
           save.levels[i]++;
-          home();
+          showWallet();
+          persist();
           gearMenu();
+          if (storageOK)
+            notify(relics[i][0] + " เลเวล " + (save.levels[i] + 1));
         }
       },
     },
   );
 }
-function teams() {
+function teams(position) {
+  const map = maps[save.map],
+    record = save.records[save.map];
+  const selected = setIndex(save.team);
+  // Recommend a goal using this course's actual payouts and unearned stars.
+  const suggested =
+    map.cash >= 1.2 ? 0 : !record.stars[0] || !record.stars[1] ? 2 : 1;
+  const reason = [
+    `เหรียญ ×${map.cash}`,
+    `เป้า ${fmt(map.target)} แต้ม`,
+    "ต่อขวดเพื่อวิ่งให้ไกลขึ้น",
+  ][suggested];
   panel(
     "จัดเซ็ต",
-    `<p>จับคู่คุกกี้ สัตว์เลี้ยง และสมบัติชิ้นแรกของเซ็ตเพื่อเปิดโบนัส</p><div class="grid">` +
+    `<div class="suggestion"><div style="${landscape(save.map)}"></div><div><strong>${map.name} · ${reason}</strong>
+    <p>แนะนำเซ็ต${sets[suggested].name}</p></div></div>
+    <div class="grid">` +
       sets
         .map(
           (s, i) =>
-            `<button data-act="equip:${i}" class="pick set ${i === setIndex(save.team) ? "chosen" : ""}"><strong>${s.name}</strong><div>${teamIcons(s)}</div><p>${s.bonus}</p>${check(i === setIndex(save.team))}</button>`,
+            `<button data-act="equip:${i}" aria-pressed="${i === selected}" class="pick set ${i === selected ? "chosen" : ""}"><strong>${s.name}</strong><div>${teamIcons(s)}</div><p>${s.bonus}</p>${check(i === selected)}</button>`,
         )
         .join("") +
-      "</div><h3>เซ็ตส่วนตัว</h3>" +
+      "</div><p>ใช้คุกกี้ สัตว์เลี้ยง และสมบัติชิ้นแรกของเซ็ตพร้อมกันเพื่อเปิดโบนัส</p><h3>เซ็ตส่วนตัว</h3>" +
       save.slots
         .map(
           (s, i) =>
@@ -292,9 +393,20 @@ function teams() {
         home();
       },
       store: (i) => {
-        save.slots[i] = teamOf(save.team);
-        persist();
-        teams();
+        const top = dialog.querySelector(".scroll").scrollTop;
+        const store = () => {
+          save.slots[i] = teamOf(save.team);
+          persist();
+          teams(top);
+          if (storageOK) notify("บันทึกเซ็ตช่อง " + (i + 1) + " แล้ว");
+        };
+        if (!save.slots[i]) return store();
+        panel(
+          "เขียนทับเซ็ตช่อง " + (i + 1) + " หรือไม่",
+          `<div class="profile">${teamIcons(save.slots[i])}</div><p>ทีมเดิมในช่องนี้จะถูกแทนที่ด้วยทีมที่ใส่อยู่</p><div class="buttons">${action("back", "ยกเลิก", true)}${action("store", "เขียนทับ")}</div>`,
+          { back: () => teams(top), store },
+          false,
+        );
       },
       use: (i) => {
         save.team = teamOf(save.slots[i]);
@@ -303,6 +415,7 @@ function teams() {
       },
     },
   );
+  if (position != null) dialog.querySelector(".scroll").scrollTop = position;
 }
 function courses() {
   panel(
@@ -311,7 +424,7 @@ function courses() {
       maps
         .map(
           (m, i) =>
-            `<button data-act="map:${i}" class="pick set ${save.map === i ? "chosen" : ""}"><div class="thumb" style="${landscape(i)}">${medal(save.records[i].stars)}</div><strong>0${i + 1} • ${m.name}</strong><small>ระดับ ${m.level}/5 • แต้ม ×${m.score} • เงิน ×${m.cash}</small><p>${m.hint}</p>${check(i === save.map)}</button>`,
+            `<button aria-pressed="${save.map === i}" data-act="map:${i}" class="pick set ${save.map === i ? "chosen" : ""}"><div class="thumb" style="${landscape(i)}">${medal(save.records[i].stars)}</div><strong>0${i + 1} · ${m.name}</strong><small>ระดับ ${m.level}/5 · เป้า ${fmt(m.target)}</small><small>แต้ม ×${m.score} · เงิน ×${m.cash}</small><p>${m.hint}</p>${check(i === save.map)}</button>`,
         )
         .join("") +
       "</div>",
@@ -322,6 +435,7 @@ function courses() {
       },
     },
   );
+  dialog.querySelector(".maps .chosen").scrollIntoView({ block: "nearest" });
 }
 function records() {
   panel(
@@ -352,7 +466,7 @@ function shop() {
       trails
         .map(([name, color, cost], i) => {
           const owned = save.owned.includes(i);
-          return `<button data-act="buy:${i}" class="pick set ${save.color === i ? "chosen" : ""}" ${owned || cost <= save.bank ? "" : "disabled"}><div class="swatch" style="--color:${i === 5 ? "linear-gradient(90deg,#ff658c,#ffec83,#93f9bc,#5de2fd,#e39aff)" : color}"></div><strong>${name}</strong>${i === save.color ? "ใช้อยู่" : owned ? "เลือกใช้" : coin(cost)}</button>`;
+          return `<button aria-pressed="${save.color === i}" data-act="buy:${i}" class="pick set ${save.color === i ? "chosen" : ""}" ${owned || cost <= save.bank ? "" : "disabled"}><div class="swatch" style="--color:${i === 5 ? "linear-gradient(90deg,#ff658c,#ffec83,#93f9bc,#5de2fd,#e39aff)" : color}"></div><strong>${name}</strong>${i === save.color ? "ใช้อยู่" : owned ? "เลือกใช้" : coin(cost)}</button>`;
         })
         .join("") +
       "</div>" +
@@ -365,7 +479,8 @@ function shop() {
           save.owned.push(i);
         }
         save.color = i;
-        home();
+        showWallet();
+        persist();
         shop();
       },
       gear: gearMenu,
@@ -380,7 +495,11 @@ function missions() {
     quests
       .map(([name, what, k, goal, reward], i) => {
         const times = available(i);
-        return `<div class="row"><div><strong>${name}</strong><p>${what} ${fmt(save.totals[k])} / ${fmt(goal * (save.claimed[i] + 1))}</p></div>${action("claim:" + i, "รับ " + coin(reward * Math.max(1, times)), true, !times)}</div>`;
+        const progress = Math.min(
+          1,
+          Math.max(0, save.totals[k] / goal - save.claimed[i]),
+        );
+        return `<div class="row quest"><div><strong>${name}</strong><p>${what} ${fmt(save.totals[k])} / ${fmt(goal * (save.claimed[i] + 1))}</p><span class="xp"><i style="width:${progress * 100}%"></i></span></div>${action("claim:" + i, "รับ " + coin(reward * Math.max(1, times)), true, times <= 0)}</div>`;
       })
       .join("") + "<p>ทำซ้ำได้ • นับเฉพาะรอบที่วิ่งจนจบเกม</p>",
     {
@@ -389,8 +508,10 @@ function missions() {
         if (n > 0) {
           save.claimed[i] += n;
           save.bank += n * quests[i][4];
-          home();
+          showWallet();
+          persist();
           missions();
+          if (storageOK) notify("รับ " + fmt(n * quests[i][4]) + " เหรียญแล้ว");
         }
       },
     },
@@ -416,12 +537,18 @@ function profile() {
     },
   );
   $("name").value = save.name;
+  $("name").onkeydown = (event) => {
+    if (event.key === "Enter" && !event.isComposing)
+      dialog.querySelector('[data-act="apply"]').click();
+  };
 }
+const toggle = (id, title, on) =>
+  `<button class="action toggle" role="switch" aria-checked="${on}" data-act="${id}">${title}<i></i></button>`;
 function settings() {
   panel(
     "ตั้งค่า",
-    action("sound", "เสียงเอฟเฟกต์ • " + (save.sound ? "เปิด" : "ปิด")) +
-      action("fx", "อนุภาคและแสง • " + (save.fx ? "เปิด" : "ปิด")) +
+    toggle("sound", "เสียงเอฟเฟกต์", save.sound) +
+      toggle("fx", "อนุภาคและแสง", save.fx) +
       (document.fullscreenEnabled
         ? action("screen", document.fullscreenElement ? "ออกจากเต็มจอ" : "เต็มจอ")
         : "") +
@@ -429,7 +556,7 @@ function settings() {
       `<p id="status">${offline}</p><small>${storageOK ? "บันทึกในเบราว์เซอร์นี้ • ล้างข้อมูลเว็บไซต์จะลบเซฟ" : "พื้นที่เก็บข้อมูลไม่พร้อม เซฟจะหายเมื่อปิดหน้านี้"}</small>`,
     {
       sound: () => {
-        $("audio").click();
+        toggleAudio();
         settings();
       },
       fx: () => {
@@ -475,13 +602,27 @@ let last = 0,
 function text(el, value) {
   if (el.textContent !== String(value)) el.textContent = value;
 }
+function fill(el, part) {
+  el.style.transform = "scaleX(" + Math.max(0, Math.min(1, part)) + ")";
+}
+const skillStatus = [
+  "เหรียญ ×3",
+  "เยลลี่พิเศษ",
+  "พุ่งอมตะ",
+  "แต้ม ×2",
+  "ฟื้น HP",
+  "ทะลุอุปสรรค",
+];
 function hud() {
   const r = run,
     active = power(r) >= 0;
-  $("life").querySelector("div").style.width =
-    Math.max(0, (r.hp / r.max) * 100) + "%";
+  const hp = Math.ceil(r.hp);
+  fill($("life").querySelector("div"), r.hp / r.max);
+  $("chain").classList.toggle("high-jump", r.y > 205);
   $("life").classList.toggle("danger", r.hp < r.max * 0.25);
-  text($("life").querySelector("span"), Math.ceil(r.hp) + " / " + r.max);
+  if ($("life").getAttribute("aria-valuenow") !== String(hp))
+    $("life").setAttribute("aria-valuenow", hp);
+  text($("life").querySelector("span"), hp + " / " + r.max);
   text(
     $("chain"),
     r.chain
@@ -495,42 +636,70 @@ function hud() {
   text($("score"), fmt(r.score));
   text($("combo"), r.combo ? r.combo + " COMBO" : "");
   text($("coins").querySelector("b"), fmt(money(r)));
-  text($("meters"), fmt(distance(r)) + " ม.");
-  $("progress").firstChild.style.width = 100 * r.progress + "%";
+  text($("meters").querySelector("b"), fmt(distance(r)) + " ม.");
+  fill($("progress").firstChild, r.progress);
   const time = active ? r.active - r.t : r.ready - r.t;
-  $("charge").style.width =
-    Math.max(
-      0,
-      Math.min(
-        1,
-        active ? time / r.hero.duration : 1 - time / (r.hero.cd - r.gear[5]),
-      ),
-    ) *
-      100 +
-    "%";
+  fill(
+    $("charge"),
+    active ? time / r.hero.duration : 1 - time / (r.hero.cd - r.gear[5]),
+  );
   const cast = r.t - r.cast;
-  $("cast").hidden = cast >= 0.575;
-  $("skill").firstChild.hidden = !$("cast").hidden;
-  if (!$("cast").hidden)
-    portraitFrame($("cast"), r.team.hero, CAST, castFrame(cast));
+  const casting = !motion.matches && cast < 0.575;
+  if ($("cast").hidden === casting) {
+    $("cast").hidden = !casting;
+    $("skill").firstChild.hidden = casting;
+  }
+  if (casting) portraitFrame($("cast"), r.team.hero, CAST, castFrame(cast));
   $("skill").classList.toggle("active", active);
   text(
     $("timer"),
-    (active ? "กำลังทำงาน" : "อัตโนมัติ") +
+    (active ? skillStatus[r.team.hero] : "อัตโนมัติ") +
       " • " +
       Math.max(0, Math.ceil(time)) +
       " วิ",
   );
 }
-async function start() {
-  if (portrait.matches) return;
+let afterTurn;
+function requestTurn(action) {
+  const paused = state === "pause";
   close();
+  state = "turn";
+  $("home").inert = $("play").inert = true;
+  $("turn").hidden = false;
+  $("rotate").hidden = !document.fullscreenEnabled && !screen.orientation?.lock;
+  $("rotate").textContent = "เปิดเต็มจอ";
+  $("cancelTurn").textContent = paused ? "กลับหน้าพัก" : "กลับล็อบบี้";
+  $("cancelTurn").onclick = () => {
+    finishTurn();
+    if (paused) {
+      state = "pause";
+      pause();
+    } else home();
+  };
+  afterTurn = action;
+}
+function finishTurn() {
+  $("turn").hidden = true;
+  $("home").inert = $("play").inert = false;
+  afterTurn = null;
+}
+async function start() {
+  if (state === "loading" || !$("loading").hidden) return;
+  if (portrait.matches) return requestTurn(start);
+  const previous = state;
   state = "loading";
-  if (!(await artReady) || !(await image("runner" + save.team.hero))) {
-    state = "home";
-    notify("โหลดภาพไม่ครบ โปรดเชื่อมต่อแล้วโหลดหน้าใหม่");
+  $("home").inert = true;
+  $("start").setAttribute("aria-busy", "true");
+  const ok = await image("runner" + save.team.hero);
+  $("start").removeAttribute("aria-busy");
+  $("home").inert = false;
+  if (!ok) {
+    state = previous === "turn" ? "home" : previous;
+    notify("โหลดภาพคุกกี้ไม่สำเร็จ • แตะเริ่มวิ่งเพื่อลองใหม่");
     return;
   }
+  close();
+  toast.hidden = true;
   $("home").hidden = true;
   $("play").hidden = false;
   $("skill").innerHTML =
@@ -539,16 +708,19 @@ async function start() {
     heroes[save.team.hero].skill +
     '</strong><div class="track"><i id="charge"></i></div><small id="timer"></small></div>';
   run = createRun(save);
-  resetScene();
-  resume();
+  $("life").setAttribute("aria-valuemax", run.max);
+  $("play").style.setProperty("--wall", run.map.wall);
+  resetScene(run.map);
+  render(0);
+  if (portrait.matches || document.hidden) {
+    state = "go";
+    pause();
+  } else resume();
 }
 function resume() {
-  if (portrait.matches) {
-    state = "pause";
-    pause();
-    return;
-  }
+  if (portrait.matches) return requestTurn(resume);
   close();
+  resizeField();
   state = "go";
   acc = 0;
   last = performance.now();
@@ -559,11 +731,12 @@ function pause() {
   if (state !== "go" && state !== "pause") return;
   state = "pause";
   cancelAnimationFrame(frameId);
-  slide(run, false);
+  releaseControls();
   const set = sets[run.set];
   panel(
     "พักเกม",
-    `<h3>${run.map.name} • รอบ ${1 + run.laps}</h3>
+    `<div class="run-summary">${sprite(run.team.hero, true)}<div><h3>${run.map.name} · รอบ ${1 + run.laps}</h3><strong>${fmt(run.score)} แต้ม · ${fmt(distance(run))} ม.</strong></div></div>
+ ${goals(run)}
  <p>${run.hero.skill} • ${run.hero.desc} ${run.hero.duration ? run.hero.duration + " วิ" : ""}</p>
  <p>${set ? "เซ็ต" + set.name + " • " + set.bonus : "เซ็ตส่วนตัว"}</p>
  <div class="buttons">${action("resume", "วิ่งต่อ", true) + action("restart", "เริ่มใหม่") + action("help", "วิธีเล่น") + action("exit", "กลับล็อบบี้")}</div><small>เริ่มใหม่หรือกลับล็อบบี้จะไม่ได้รางวัลรอบนี้</small>`,
@@ -579,19 +752,31 @@ function pause() {
     false,
   );
 }
+function goals(r) {
+  const earned = stars(r);
+  return `<div class="goals">${[
+    "ครบ 1 รอบ",
+    "ต่อขวด ×5",
+    fmt(r.map.target) + " แต้ม",
+  ]
+    .map((label, i) => `<div>${medal([earned[i]])}<span>${label}</span></div>`)
+    .join("")}</div>`;
+}
 function results() {
   state = "over";
+  releaseControls();
   if (save.sound) sound("end");
   const r = run;
   panel(
     r.isBest ? "สถิติใหม่!" : "จบการวิ่ง",
     `<div class="result">${sprite(r.team.hero, true)}<div><strong>${fmt(r.score)} แต้ม</strong>
- ${medal(stars(r))}<p>${r.map.name} • ${fmt(distance(r))} ม.</p></div></div>
- <div class="buttons">${coin(money(r) + r.reward)} <span>+${r.xp} XP</span></div>
+ <p>${r.map.name} • ${fmt(distance(r))} ม.</p></div></div>
+ ${goals(r)}
+ <div class="buttons rewards">${coin(money(r) + r.reward)} <span>+${r.xp} XP</span></div>
  ${r.reward ? "<p>รวมโบนัสดาวใหม่ " + r.reward + " เหรียญ</p>" : ""}
  <div class="buttons">${action("retry", "วิ่งอีกครั้ง", true) + action("exit", "จัดทีมใหม่")}</div>
  ${line("คอมโบสูงสุด", r.maxCombo) + line("ต่อขวดสูงสุด", "×" + r.bestChain) + line("Perfect", r.perfect + " ครั้ง") + line("ชน", r.hits + " ครั้ง")}
- <p>${r.bestChain < 5 ? "เก็บขวดภายใน 10.5 วิให้ถึง ×5 เพื่อรับดาว" : r.laps === 0 ? "ลองใช้เซ็ตวิ่งมาราธอนเพื่อให้ถึงเส้นชัย" : "ลองใช้เซ็ตทุบสถิติ ทำแต้มให้ถึง " + fmt(r.map.target)}</p>`,
+ <p>${stars(r).every(Boolean) ? "เก็บครบทั้ง 3 ดาวแล้ว!" : r.bestChain < 5 ? "เก็บขวดภายใน 10.5 วิให้ถึง ×5 เพื่อรับดาว" : r.laps === 0 ? "ลองใช้เซ็ตวิ่งมาราธอนเพื่อให้ถึงเส้นชัย" : "ลองใช้เซ็ตทุบสถิติ ทำแต้มให้ถึง " + fmt(r.map.target)}</p>`,
     {
       retry: start,
       exit: () => {
@@ -601,6 +786,10 @@ function results() {
     },
     false,
   );
+}
+function render(dt) {
+  draw(run, dt, save, motion.matches);
+  hud();
 }
 function frame(now) {
   if (state !== "go") return;
@@ -612,8 +801,7 @@ function frame(now) {
     acc -= step;
   }
   if (save.sound) for (const e of run.events) sound(e.type);
-  draw(run, dt, save);
-  hud();
+  render(dt);
   run.events.length = 0;
   if (run.ended) {
     if (settle(save, run)) persist();
@@ -622,7 +810,7 @@ function frame(now) {
       const finish = (stamp) => {
         run.t += Math.max(0, Math.min(0.1, (stamp - last) / 1000));
         last = stamp;
-        draw(run, 0.016, save);
+        draw(run, 0.016, save, motion.matches);
         if (run.t - run.hurt < 0.525) frameId = requestAnimationFrame(finish);
         else results();
       };
@@ -630,46 +818,68 @@ function frame(now) {
     } else results();
   } else frameId = requestAnimationFrame(frame);
 }
-function act(key) {
-  if (state !== "go") return;
+const bindings = { Space: "jump", ArrowUp: "jump", ArrowDown: "slide" };
+// Pointer capture keeps a held slide active when the thumb leaves the button.
+// Releasing one finger must not cancel a second finger or a held key.
+const held = new Map();
+function press(input, key) {
+  if (state !== "go" || held.has(input)) return;
+  held.set(input, key);
+  $(key).classList.add("held");
   if (key === "jump") jump(run);
   if (key === "slide") slide(run, true);
 }
-const bindings = { Space: "jump", ArrowUp: "jump", ArrowDown: "slide" };
+function release(input) {
+  const key = held.get(input);
+  if (!key) return;
+  held.delete(input);
+  if ([...held.values()].includes(key)) return;
+  $(key).classList.remove("held");
+  if (key === "slide") slide(run, false);
+}
+function releaseControls() {
+  for (const input of held.keys()) release(input);
+}
 document.addEventListener("keydown", (e) => {
-  if (portrait.matches) return;
-  if (state === "home" && !dialog.open) {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+  if (state === "home" && !dialog.open && $("loading").hidden) {
     if (e.code === "ArrowRight") changeMap(save.map + 1);
     if (e.code === "ArrowLeft") changeMap(save.map - 1);
     return;
   }
-  if (state === "pause" && e.code === "KeyP" && !e.repeat) {
+  if (
+    state === "pause" &&
+    e.code === "KeyP" &&
+    !e.repeat &&
+    !portrait.matches
+  ) {
     resume();
     return;
   }
   if (state !== "go") return;
-  if (bindings[e.code] || ["KeyP", "Escape"].includes(e.code))
-    e.preventDefault();
+  const key =
+    bindings[e.code] ||
+    (e.code === "Enter" && e.target.closest?.("#controls button")?.id);
+  if (key || ["KeyP", "Escape"].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
   if (save.sound) unlock();
   if (e.code === "KeyP" || e.code === "Escape") pause();
-  else act(bindings[e.code]);
+  else if (key) press(e.code, key);
 });
-document.addEventListener("keyup", (e) => {
-  if (e.code === "ArrowDown" && state === "go") slide(run, false);
-});
+document.addEventListener("keyup", (e) => release(e.code));
 for (const b of $("controls").children) {
   b.onpointerdown = (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || state !== "go") return;
     e.preventDefault();
     b.setPointerCapture(e.pointerId);
-    act(b.id);
+    press(e.pointerId, b.id);
   };
+  b.onpointerup =
+    b.onpointercancel =
+    b.onlostpointercapture =
+      (e) => release(e.pointerId);
   b.oncontextmenu = (e) => e.preventDefault();
 }
-$("slide").onlostpointercapture = () => {
-  if (state === "go") slide(run, false);
-};
 $("pause").onclick = pause;
 document.onvisibilitychange = () => {
   if (document.hidden && state === "go") pause();
@@ -677,24 +887,21 @@ document.onvisibilitychange = () => {
 window.addEventListener("blur", () => {
   if (state === "go") pause();
 });
-window.addEventListener("resize", () => {
-  if (state === "go") resize();
-});
-const portrait = matchMedia("(orientation: portrait)");
-let reopen = false;
-function orient() {
-  if (portrait.matches) {
-    if (state === "go") pause();
-    if (dialog.open) {
-      reopen = true;
-      close();
-    }
-  } else if (reopen) {
-    reopen = false;
-    if (!dialog.open) dialog.showModal();
+function resizeField() {
+  if (run && !$("play").hidden && resize()) {
+    draw(run, 0, save, motion.matches);
   }
 }
-portrait.addEventListener("change", orient);
+new ResizeObserver(resizeField).observe($("field"));
+window.addEventListener("resize", resizeField);
+portrait.addEventListener("change", ({ matches }) => {
+  if (matches && state === "go") pause();
+  else if (!matches && afterTurn) {
+    const action = afterTurn;
+    finishTurn();
+    action();
+  }
+});
 $("rotate").onclick = async () => {
   try {
     if (!document.fullscreenElement && document.fullscreenEnabled)
@@ -706,7 +913,6 @@ $("rotate").onclick = async () => {
   if (portrait.matches) $("rotate").textContent = "หมุนจอด้วยตนเอง";
 };
 init();
-orient();
 function status(msg) {
   offline = msg;
   if ($("status")) text($("status"), msg);
