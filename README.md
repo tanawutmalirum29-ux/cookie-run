@@ -29,3 +29,5 @@
 ## Cloudflare Workers Static Assets
 
 รัน `npm run check` เพื่อตรวจแพ็กเกจ เข้าใช้งานด้วย `npx wrangler login` แล้วรัน `npm run deploy` ใช้ชื่อ Worker `cookie-run-tanawut` ตาม `wrangler.json` หรือเชื่อม GitHub สาขา main ผ่าน Workers Builds แล้วตั้ง deploy command เป็น `npm run deploy` ใช้ไฟล์สแตติกใน public โดยไม่ต้องมีฐานข้อมูล
+
+หากใช้ GitHub Actions ให้เพิ่ม `CLOUDFLARE_ACCOUNT_ID` และ `CLOUDFLARE_API_TOKEN` ใน [Actions secrets](https://github.com/tanawutmalirum29-ux/cookie-run/settings/secrets/actions) เลือกโทเคนสำหรับ Workers Scripts Edit ของบัญชีปลายทาง แล้วเลือก [Run workflow](https://github.com/tanawutmalirum29-ux/cookie-run/actions/workflows/cloudflare.yml) ที่ main งานจะทดสอบเกมและสร้างไฟล์ออฟไลน์ทุกครั้งที่ push เข้า main การ deploy จะข้ามไปหากขาดค่าใดค่าหนึ่ง เลือกใช้เพียงวิธีเดียวเพื่อไม่ให้ deploy ซ้ำกับ Workers Builds
