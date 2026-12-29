@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="th">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,viewport-fit=cover"
+  /><link rel="manifest" href="/manifest.json" /><title>
+    Crumb Rush • วิ่งล่าดาว
+  </title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: radial-gradient(ellipse at top, #38295c, #100f25 80%);
+      color: #fff5e3;
+      font: 16px system-ui;
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+    }
+    main {
+      width: min(1050px, 96%);
+      padding: 16px 0;
+    }
+    header,
+    nav,
+    footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    h1 {
+      font: 1000 italic clamp(21px, 4vw, 38px) system-ui;
+      letter-spacing: -1px;
+      margin: 0;
+      color: #ffcf56;
+      text-shadow: 0 3px #a13757;
+    }
+    b {
+      color: #ffdc78;
+    }
+    article {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 16px;
+      margin: 14px 0;
+    }
+    section,
+    aside {
+      background: #211e3c;
+      border: 1px solid #ffffff25;
+      border-radius: 22px;
+      overflow: hidden;
+    }
+    aside {
+      padding: 14px;
+      display: grid;
+      gap: 9px;
+    }
+    button {
+      font: bold 16px system-ui;
+      cursor: pointer;
+      background: #393354;
+      border: 1px solid #ffffff20;
+      color: inherit;
+      padding: 9px 12px;
+      border-radius: 13px;
+      touch-action: manipulation;
+    }
+    button:hover,
+    .active {
+      background: #594783;
+      border-color: #ffcb58;
+    }
+    small {
+      display: block;
+      font: 14px system-ui;
+      color: #ccc3ea;
+    }
+    nav button {
+      flex: 1;
+      padding: 8px 2px;
+    }
+    aside > button {
+      text-align: left;
+    }
+    footer,
+    .info {
+      padding: 12px;
+      text-align: center;
+    }
+    .gold {
+      background: linear-gradient(#ffe683, #ffab30);
+      color: #432014;
+      font-size: 21px;
+      box-shadow: inset 0 -4px #de7227;
+    }
+    .gold:hover {
+      background: #ffe18a;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      margin: auto;
+    }
+    #play {
+      position: fixed;
+      inset: 0;
+      background: #100e21;
+      touch-action: none;
+      user-select: none;
+      display: grid;
+      place-items: center;
+    }
+    #play canvas {
+      width: min(100vw, 200dvh);
+    }
+    #controls {
+      position: absolute;
+      inset: auto 3% 2%;
+      display: flex;
+      justify-content: space-between;
+    }
+    #controls button {
+      padding: 8px 5vw;
+      background: #251746dc;
+    }
+    #pause {
+      position: absolute;
+      right: 1%;
+      top: 1%;
+    }
+    dialog {
+      background: #282044;
+      color: white;
+      border: 1px solid #826fa7;
+      border-radius: 24px;
+      text-align: center;
+      max-width: 94%;
+      width: 390px;
+    }
+    dialog button {
+      width: 100%;
+      margin: 4px 0;
+    }
+    dialog::backdrop {
+      background: #09081cca;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    @media (max-width: 720px) and (orientation: portrait) {
+      article {
+        grid-template-columns: 1fr;
+        gap: 9px;
+      }
+      aside {
+        padding: 9px;
+        gap: 5px;
+      }
+      footer,
+      .info {
+        padding: 6px;
+      }
+      #controls {
+        bottom: 16%;
+      }
+      #controls button {
+        padding: 16px 6vw;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <h1>CRUMB RUSH</h1>
+      <b id="wallet"></b><button id="shop">ร้านสีออร่า</button>
+    </header>
+    <article>
+      <section>
+        <div id="stage"><canvas width="960" height="480"></canvas></div>
+        <footer>
+          <button id="prev">❮</button>
+          <div id="route"></div>
+          <button id="next">❯</button>
+        </footer>
+        <div class="info" id="info"></div>
+      </section>
+      <aside>
+        <nav id="sets"></nav>
+        <button id="hero"></button><button id="pet"></button
+        ><button id="gear"></button
+        ><button id="start" class="gold">ออกวิ่ง ▶</button>
+      </aside>
+    </article>
+    <small
+      >Space กระโดดได้ 2 ครั้ง　↓ สไลด์ค้าง　F ใช้สกิล　P พัก • แนะนำเล่นแนวนอน •
+      <span id="status">เซฟในเครื่อง</span></small
+    >
+  </main>
+  <div id="play" hidden>
+    <button id="pause">Ⅱ</button>
+    <div id="controls">
+      <button id="jump">↑ กระโดด</button><button id="skill">สกิล</button
+      ><button id="slide">↓ สไลด์</button>
+    </div>
+  </div>
+  <dialog></dialog>
+  <script src="gameData.js"></script>
+  <script src="map.js"></script>
+  <script src="rush.js"></script>
+</html>
