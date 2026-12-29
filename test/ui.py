@@ -118,6 +118,133 @@ def check_layout(page, url):
     assert not page.evaluate("JSON.parse(localStorage.rush2).xp")
 
 
+def check_callouts(page, url):
+    ready(page, url)
+    # The native long-press sheet itself belongs to the device. Test that
+    # artwork is never a touch target and the unhandled defaults are canceled.
+    def blocked(selector):
+        return page.locator(selector).first.evaluate("""el => {
+          const css = getComputedStyle(el);
+          return (css.userSelect || css.webkitUserSelect) === 'none'
+            && (!el.matches('img') || (!el.draggable && css.pointerEvents === 'none'))
+            && ['selectstart','contextmenu','copy','cut','dragstart'].every(type =>
+              !el.dispatchEvent(new Event(type,{cancelable:true,bubbles:true})));
+        }""")
+
+    for selector in ("#home", "#scenery", ".logo", "#model", "#buddy .sprite", "#route"):
+        assert blocked(selector), selector
+    if page.context.browser.browser_type.name == "chromium":
+        session = page.context.new_cdp_session(page)
+        session.send("Input.dispatchTouchEvent", {"type": "touchStart",
+                     "touchPoints": [{"x": 300, "y": 220}]})
+        page.wait_for_timeout(900)
+        session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        assert page.evaluate("getSelection().toString()") == ""
+        assert not page.is_visible("dialog")
+    page.tap("#hero")
+    assert blocked(".pick .sprite")
+    page.tap(".close")
+    assert page.locator("#hero").evaluate("el=>getComputedStyle(el).outlineStyle==='none'")
+    page.keyboard.press("Tab")
+    assert page.evaluate("getComputedStyle(document.activeElement).outlineStyle==='solid'")
+    page.tap("#profile")
+    assert page.locator("#name").evaluate("""el => {
+      el.focus();
+      el.select();
+      return el.selectionEnd === el.value.length && el.selectionEnd > 0 &&
+        el.dispatchEvent(new Event('contextmenu',{cancelable:true,bubbles:true})) &&
+        el.dispatchEvent(new Event('copy',{cancelable:true,bubbles:true}));
+    }""")
+    page.tap(".close")
+    page.tap("#start")
+    page.wait_for_selector(FIELD)
+    assert blocked(FIELD) and blocked("#controls button")
+    page.tap("#pause")
+    assert blocked(".run-summary")
+
+
+def check_flight(page, url):
+    ready(page, url)
+    page.tap("#hero")
+    page.tap('[data-act="pair"]')
+    page.tap("#gear")
+    page.tap('[data-act="remove:5"]')
+    page.tap('[data-act="pick:9"]')
+    page.tap(".close")
+    ready(page, url)
+    saved = page.evaluate("JSON.parse(localStorage.rush2)")
+    assert saved["team"] == {"hero": 6, "pet": 6, "gear": [0, 6, 9]}
+    # Step the real render loop so the flight boundary does not depend on
+    # wall-clock timing, and pass the opening barriers using keyboard input.
+    page.evaluate("""() => {
+      let id=0, time, frames=new Map();
+      window.requestAnimationFrame=cb=>{frames.set(++id,cb);return id};
+      window.cancelAnimationFrame=id=>frames.delete(id);
+      window.advance=count=>{
+        for(let i=0;i<count;i++){
+          time=(time??performance.now())+100;
+          const list=[...frames.values()];
+          frames.clear();
+          for(const f of list) f(time);
+        }
+      };
+      document.querySelector('#start').click();
+    }""")
+    page.wait_for_selector(FIELD, state="attached")
+    page.wait_for_function("!document.querySelector('#play').hidden", polling=30)
+    rect = field(page)
+    page.evaluate("""() => {
+      function key(code,down) {
+        document.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{code}));
+      }
+      for(let i=0;i<242;i++){
+        if([22,68,84,130,207,223].includes(i)) {
+          key('Space',true); key('Space',false);
+        }
+        if([53,115,146,177].includes(i)) key('ArrowDown',true);
+        if([59,121,153,183].includes(i)) key('ArrowDown',false);
+        advance(1);
+      }
+    }""")
+    assert page.locator("#controls b").all_text_contents() == ["บินขึ้น"] * 2
+    assert "บินอมตะ" in page.locator("#timer").text_content()
+    hp = page.locator("#life").text_content()
+    session = page.context.new_cdp_session(page)
+
+    def point(selector, ident):
+        r = page.locator(selector).bounding_box()
+        return {"id": ident, "x": r["x"] + r["width"]/2, "y": r["y"] + r["height"]/2}
+
+    def touch(kind, *points):
+        session.send("Input.dispatchTouchEvent", {"type": "touch" + kind, "touchPoints": points})
+
+    up, down = point("#jump", 1), point("#slide", 2)
+    touch("Start", up)
+    page.evaluate("advance(10)")
+    assert page.locator("#chain.high-jump").count() == 1
+    touch("Start", up, down)
+    touch("End", up)
+    page.evaluate("advance(8)")
+    assert page.locator("#controls .held").count() == 1
+    assert page.locator("#chain.high-jump").count() == 1
+    touch("End")
+    page.evaluate("advance(10)")
+    assert page.locator("#chain.high-jump").count() == 0
+    touch("Start", down)
+    page.evaluate("advance(10)")
+    assert page.locator("#chain.high-jump").count() == 1
+    touch("Cancel")
+    assert page.locator("#life").text_content() == hp
+    page.evaluate("advance(12)")
+    assert page.locator("#controls b").all_text_contents() == ["กระโดด", "สไลด์"]
+    assert page.locator("#timer").text_content() == "อมตะ • 3 วิ"
+    assert field(page) == rect
+    page.evaluate("advance(30)")
+    assert "อัตโนมัติ" in page.locator("#timer").text_content()
+    assert not page.locator(".held").count()
+    assert field(page) == rect
+
+
 def check_touch(page, url):
     ready(page, url)
     page.tap("#sets")
@@ -239,13 +366,14 @@ def run():
         with sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=which("chromium"))
             errors = []
-            for check in [check_layout, check_touch, check_recovery, check_team_and_rewards]:
-                mobile = check == check_touch
+            for check in [check_layout, check_touch, check_callouts, check_flight, check_recovery, check_team_and_rewards]:
+                mobile = check in (check_touch, check_callouts, check_flight)
                 page = browser.new_page(
                     service_workers="block", has_touch=mobile, is_mobile=mobile,
                     device_scale_factor=2 if mobile else 1,
                     reduced_motion="reduce" if mobile else "no-preference",
-                    viewport={"width": 390, "height": 844} if mobile else None,
+                    viewport=({"width": 390, "height": 844} if check == check_touch
+                             else {"width": 844, "height": 390} if mobile else None),
                 )
                 page.set_default_timeout(10000)
                 page.on("pageerror", lambda e: errors.append(str(e)))
@@ -258,8 +386,15 @@ def run():
             page.wait_for_function("navigator.serviceWorker.controller !== null", timeout=15000)
             page.context.set_offline(True)
             ready(page, url)
+            page.click("#hero")
+            page.click('[data-act="pair"]')
+            page.click("#gear")
+            page.click('[data-act="remove:0"]')
+            page.click('[data-act="pick:9"]')
+            page.click(".close")
             page.click("#start")
             field(page)
+            assert page.locator("#skill .swan").count() == 1
             print("PASS service worker offline")
             page.close()
             portable = Path("dist/Crumb-Rush.html")
@@ -268,8 +403,11 @@ def run():
                 page.on("pageerror", lambda e: errors.append(str(e)))
                 page.set_content(portable.read_text(encoding="utf-8"))
                 page.locator("#loading").wait_for(state="hidden")
+                page.click("#hero")
+                page.click('[data-act="pair"]')
                 page.click("#start")
                 field(page)
+                assert page.locator("#skill .swan").count() == 1
                 assert not errors, errors
                 print("PASS standalone HTML with networking disabled")
             browser.close()

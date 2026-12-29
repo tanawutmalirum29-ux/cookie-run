@@ -1,4 +1,19 @@
 // Keep the original six course and runner indices stable for rush1 saves.
+export const guardSeconds = 3;
+export const sugar = { count: 30, points: 75, paired: 100 };
+export const puff = { pet: 6, combo: 40, heal: 5 };
+export const bonusNames = { sugar: "ผงน้ำตาล", rainbow: "ปีกรุ้ง", gold: "ปีกทอง" };
+export const wings = {
+  gear: 9,
+  first: 10,
+  interval: 22,
+  rainbow: 8,
+  gold: 5,
+  multiplier: 3,
+};
+export function wingDescription(base) {
+  return `วินาทีที่ ${wings.first} ปีกรุ้ง ${wings.rainbow} × ${base * wings.multiplier} แต้ม ครั้งเดียว จากนั้นปีกทอง ${wings.gold} × ${base} แต้ม ทุก ${wings.interval} วิ`;
+}
 export const heroes = [
   {
     id: "choco",
@@ -54,6 +69,15 @@ export const heroes = [
     skill: "ร่างวิญญาณ",
     desc: "ทะลุทุกอุปสรรค และมีชีวิตสำรอง 1 ครั้ง ฟื้น 28 HP อัตโนมัติ",
   },
+  {
+    id: "swan",
+    name: "หงส์น้ำตาล",
+    hp: 82,
+    cd: 24,
+    duration: 5,
+    skill: "ปีกน้ำตาล",
+    desc: `บินอมตะ ดูดผงน้ำตาล ${sugar.count} เม็ด แต้มพื้นฐานเม็ดละ ${sugar.points} กดกระโดดหรือสไลด์ค้างเพื่อบินขึ้น ปล่อยเพื่อลง`,
+  },
 ];
 export const pets = [
   ["ผึ้งทอง", "ทุก 4 เหรียญ ได้อีก 2 เหรียญ"],
@@ -62,7 +86,11 @@ export const pets = [
   ["โมจิ", "ขยายระยะดูดเหรียญและเยลลี่ 38 หน่วย"],
   ["มังกรพริก", "ทำลายอุปสรรคหรือหลบแม่น +350 แต้ม"],
   ["ฮูกม่วง", "หลบแม่นลดคูลดาวน์สกิล 1 วิ"],
+  ["ปุยเมอแรงก์", `ทุก ${puff.combo} คอมโบ ฟื้น ${puff.heal} HP`],
 ];
+export const swan = heroes.findIndex((h) => h.id === "swan");
+export const swanPair = (team) => team.hero === swan && team.pet === puff.pet;
+export const pairBonus = `หงส์น้ำตาล + ปุยเมอแรงก์ • ผงเม็ดละ ${sugar.paired} แต้ม`;
 export const relics = [
   ["แม่เหล็ก", "ระยะดูดเหรียญและเยลลี่", 42, 6, " หน่วย"],
   ["ดาวชมพู", "คะแนนเยลลี่ทุกลูก", 18, 4, " แต้ม"],
@@ -73,6 +101,7 @@ export const relics = [
   ["ถุงนำโชค", "โบนัสเหรียญเมื่อจบรอบ", 10, 3, "%"],
   ["แหวนเยลลี่", "โบนัสเมื่อคอมโบถึง 30 ขึ้นไป", 10, 3, " แต้ม/ชิ้น"],
   ["มงกุฎน้ำผึ้ง", "พลังชีวิตสูงสุด", 8, 2, " HP"],
+  ["หงส์น้ำตาล", "ปีกทอง", 100, 20, " แต้ม/ชิ้น"],
 ];
 export const sets = [
   {

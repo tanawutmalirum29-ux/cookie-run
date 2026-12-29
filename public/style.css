@@ -13,6 +13,10 @@
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 :root {
   --village: url(/art/village.webp);
@@ -54,8 +58,12 @@ body {
 }
 body {
   background: #311734;
-  user-select: none;
-  -webkit-user-select: none;
+}
+img,
+canvas,
+.sprite,
+button > * {
+  pointer-events: none;
 }
 button {
   appearance: none;
@@ -78,8 +86,11 @@ button {
   outline: 3px solid #1671bd;
   outline-offset: 2px;
 }
-#home button:focus-visible,
-#play button:focus-visible {
+.pointer-input :focus-visible:not(input) {
+  outline: none;
+}
+:root:not(.pointer-input) #home button:focus-visible,
+:root:not(.pointer-input) #play button:focus-visible {
   outline: 3px solid var(--cream);
   outline-offset: 3px;
   box-shadow: 0 0 0 8px #165585;
@@ -121,6 +132,15 @@ button:disabled {
 }
 .hero-1 {
   clip-path: inset(0 4% 0 0);
+}
+.swan {
+  background: url(/art/swan.webp) center / contain no-repeat;
+}
+.puff {
+  background: url(/art/puff.webp) center / contain no-repeat;
+}
+.wing {
+  background: url(/art/wing.webp) left center / 200% 100% no-repeat;
 }
 .loot {
   background-image: var(--loot);
@@ -226,6 +246,10 @@ header button {
 .portrait .sprite {
   height: 150%;
   margin: -1% 0 0 -35%;
+}
+.portrait .swan {
+  margin-top: -10%;
+  height: 139%;
 }
 #profile strong {
   display: block;
@@ -367,7 +391,7 @@ header button {
   font-weight: 700;
 }
 #rail b {
-  font-size: max(12px, 2.52em);
+  font-size: max(12px, 2.35em);
   position: absolute;
   bottom: -0.32em;
   white-space: nowrap;
@@ -386,8 +410,8 @@ header button {
 }
 #showcase {
   position: absolute;
-  top: 51%;
-  left: 50%;
+  top: 50.5%;
+  left: calc(50% - 3.5em);
   translate: -50% -50%;
   height: 41em;
   width: 41em;
@@ -410,6 +434,9 @@ header button {
 }
 #model .sprite {
   height: 100%;
+}
+#model .swan {
+  height: 97%;
 }
 .shadow {
   inset: auto 7% -1%;
@@ -441,7 +468,7 @@ header button {
   height: 15em;
   animation: hovering 2.8s ease-in-out infinite;
 }
-#buddy .sprite {
+#buddy .loot {
   transform: scaleX(-1);
 }
 #showcase i {
@@ -495,12 +522,12 @@ header button {
 }
 #dock {
   display: grid;
-  grid-template-columns: 33% 31% 25%;
+  grid-template-columns: 30% 29% 30%;
   align-items: end;
   justify-content: space-between;
   position: absolute;
   width: min(94%, 154em);
-  bottom: max(12px, 4.3em);
+  bottom: max(12px, 4.7em);
   left: 50%;
   translate: -50%;
 }
@@ -533,10 +560,22 @@ header button {
     radial-gradient(ellipse at 50% 12%, #ffffff90, transparent 69%), var(--tint);
 }
 .slot b {
-  font-size: max(12px, 2.64em);
+  font-size: max(12px, 2.48em);
   position: absolute;
-  bottom: 0.04em;
+  bottom: -0.08em;
   white-space: nowrap;
+}
+.slot b,
+#rail b {
+  padding: 0.13em 0.56em 0.19em;
+  border-radius: 2em;
+  background: linear-gradient(#844220, #57220f);
+  box-shadow:
+    0 0 0 0.11em #ffdf8b,
+    0 0.13em 0 0.2em var(--edge);
+  -webkit-text-stroke: 0;
+  line-height: 1.1;
+  text-shadow: 0 0.1em #521d0e;
 }
 .slot .sprite {
   height: 108%;
@@ -601,7 +640,7 @@ header button {
 }
 #route {
   width: 100%;
-  height: 18.8em;
+  height: 21.3em;
   overflow: hidden;
   box-shadow:
     0 0.55em 0 var(--edge),
@@ -622,7 +661,12 @@ header button {
 #route .preview {
   top: 50%;
   bottom: auto;
-  translate: 0 -50%;
+  left: 50%;
+  right: auto;
+  min-width: 100%;
+  width: auto;
+  height: 100%;
+  translate: -50% -50%;
   aspect-ratio: 16/9;
   background-repeat: no-repeat;
 }
@@ -643,7 +687,14 @@ header button {
   position: absolute;
   top: 0.44em;
   right: 0.6em;
-  font-size: max(13px, 2.95em);
+  font-size: max(13px, 2.7em);
+  background: #481501ab;
+  padding: 0.18em 0.4em 0.27em;
+  border-radius: 1.3em;
+}
+#route .medals i:not(.won) {
+  color: #f0d4b4;
+  -webkit-text-stroke: 0.12em #4c200d;
 }
 #route .badge {
   position: absolute;
@@ -688,7 +739,7 @@ header button {
 #record {
   height: max(30px, 5.75em);
   padding: 0 2.1em 0 max(31px, 6.8em);
-  min-width: 68%;
+  min-width: 62%;
   gap: 1em;
   white-space: nowrap;
 }
@@ -719,17 +770,17 @@ header button {
   padding-bottom: 0.62em;
 }
 #start b {
-  font-size: min(5.5em, 3.6vw);
+  font-size: min(5.7em, 3.8vw);
   -webkit-text-stroke: 0.18em #235b0b;
   text-shadow: 0 0.11em #235b0b;
 }
 #start .icon {
-  height: 5.3em;
+  height: 4.65em;
   filter: drop-shadow(0 0.45em #28580d);
 }
 #start:before {
   content: "";
-  width: 3.2em;
+  width: 4.4em;
   height: 0.9em;
   background: #fff9;
   position: absolute;
@@ -871,6 +922,13 @@ h2 {
 .pick > .sprite {
   height: 5.5em;
   width: 5.5em;
+}
+.pick {
+  scroll-margin-block: 5px;
+}
+.inventory-grid .pick,
+.inventory-grid .action {
+  scroll-margin-top: 88px;
 }
 .pick strong,
 .record strong,
@@ -1041,6 +1099,7 @@ h3 {
   justify-content: center;
 }
 input {
+  -webkit-touch-callout: default;
   user-select: text;
   -webkit-user-select: text;
   max-width: 60%;
@@ -1110,6 +1169,93 @@ dialog[open] {
   z-index: 4;
   background: #ffeaba;
   margin-bottom: 0.9em;
+}
+/* Featured pairs keep equipment intact. The removable slots stay in view
+   when the treasure catalog scrolls. */
+#sets.paired {
+  background: linear-gradient(#187d86, #064a61);
+}
+.spotlight {
+  grid-column: 1 / -1;
+  background: linear-gradient(105deg, #157b82, #0d536a);
+  border-radius: 1.35em;
+  padding: 0.24em;
+  box-shadow: 0 0.21em #073753;
+}
+.spotlight .pick {
+  width: 100%;
+  background: linear-gradient(110deg, #a2f5fa, #fffcea 34%, #fff6db);
+  border-color: #ffdb80;
+  box-shadow: inset 0 -4px #eef2d6;
+}
+.spotlight .chosen {
+  background: linear-gradient(110deg, #98f4dd, #f4ffd1 40%);
+  border-color: #a7df52;
+}
+.spotlight .pick > .sprite {
+  width: 7.8em;
+  height: 7.8em;
+  filter: drop-shadow(0 4px #14657333);
+}
+.pair-row {
+  color: #fffbea;
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  text-align: left;
+  font-size: 0.93em;
+  padding: 0.5em 0.75em 0.38em;
+}
+.pair-row.special {
+  border-radius: 1em;
+  background: linear-gradient(105deg, #137780, #0c4b62);
+  margin-bottom: 1em;
+  padding-block: 0.55em;
+}
+.pair-row .sprite {
+  width: 3em;
+  height: 3em;
+}
+.pair-row .action,
+.pair-active {
+  margin: 0 0 0 auto;
+  flex: none;
+  padding: 0.48em 0.85em 0.63em;
+}
+.pair-active {
+  color: #d5ff86;
+}
+.worn {
+  display: flex;
+  gap: 0.55em;
+}
+.unequip {
+  width: 46px;
+  height: 46px;
+  padding: 3px;
+  background: #fffbdf;
+  border: 2px solid #9b5a20;
+  border-radius: 12px;
+}
+.unequip .icon {
+  position: absolute;
+  right: -5px;
+  top: -5px;
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+  color: white;
+  background: #c8381f;
+  padding: 2px;
+  border: 1px solid #772711;
+}
+.relic.featured .pick:not(.chosen) {
+  background: linear-gradient(110deg, #a9f2ff, #fffdf4 45%);
+  border-color: #106070;
+}
+.roster .pick.chosen strong,
+.relic .chosen strong {
+  padding-inline-end: 1.25em;
 }
 .pick .ability {
   display: inline-block;
@@ -1257,6 +1403,34 @@ dialog[open] {
   }
 }
 @media (max-width: 460px) {
+  .pair-row {
+    font-size: 12px;
+    gap: 0.4em;
+    padding-inline: 0.3em;
+  }
+  .pair-active {
+    flex: 0 0 6.7em;
+    text-align: center;
+  }
+  .pair-row.special .puff {
+    display: none;
+  }
+  .spotlight .pick > .sprite {
+    width: 5em;
+    height: 5em;
+  }
+  .inventory .worn {
+    flex: 1 0 100%;
+    order: 1;
+    justify-content: center;
+  }
+  .inventory {
+    padding-block: 0.3em 0.5em;
+  }
+  .inventory-grid .pick,
+  .inventory-grid .action {
+    scroll-margin-top: 112px;
+  }
   .maps {
     grid-template-columns: 1fr;
   }
@@ -1310,7 +1484,6 @@ dialog[open] {
     repeating-linear-gradient(120deg, #ffc17108 0 18px, transparent 18px 38px),
     radial-gradient(ellipse, var(--wall, #864429), #331b29);
   touch-action: none;
-  -webkit-touch-callout: none;
 }
 #field {
   width: min(100vw, 192dvh);
@@ -1599,7 +1772,7 @@ dialog[open] {
   height: min(4.35em, 62px);
   filter: drop-shadow(0 0.26em #33182c);
 }
-#controls #slide {
+#controls:not(.flight) #slide {
   background: linear-gradient(#ffed85, #ff9627 50%, #ff7311 51%, #dc490c);
   box-shadow:
     inset 0 0 0 0.3em #fffbd9,
@@ -1665,6 +1838,18 @@ dialog[open] {
 #skill.active {
   border-color: #ffdf69;
   color: #fff3ac;
+}
+#skill.guarded {
+  border-color: #8affff;
+  color: #a2f9ff;
+  background: linear-gradient(115deg, #074f68, #14294cde);
+}
+#controls.flight button {
+  background: linear-gradient(#bafffa, #24d7ce 49%, #07aea9 51%, #1086ac);
+  box-shadow:
+    inset 0 0 0 0.3em #fffbd9,
+    inset 0 -0.73em #165876,
+    0 0.44em #491d19;
 }
 @media (pointer: coarse), (max-height: 550px) {
   #controls button:after {
@@ -1801,7 +1986,7 @@ dialog[open] {
 @media (orientation: landscape) and (max-width: 665px) {
   #dock {
     width: 96%;
-    grid-template-columns: 31% 31% 24%;
+    grid-template-columns: 29% 29% 29%;
   }
   #record span:not(.sprite) {
     display: none;
@@ -1852,6 +2037,7 @@ dialog[open] {
   }
   #showcase {
     top: 43%;
+    left: 50%;
     height: 39em;
     width: 39em;
   }
@@ -1977,6 +2163,40 @@ dialog[open] {
   #home {
     container-type: inline-size;
   }
+  /* Let the two command groups frame the center of the active course. */
+  #dock {
+    --key-height: min(14.3em, 9cqw);
+    --bar-height: max(30px, 5.75em);
+    --bar-gap: max(9px, 1.6em);
+  }
+  .slot {
+    width: var(--key-height);
+    height: var(--key-height);
+  }
+  #team,
+  #go {
+    width: calc(var(--key-height) * 3.22);
+    max-width: 100%;
+    justify-self: center;
+  }
+  #start {
+    width: 94%;
+    height: var(--key-height);
+  }
+  #go {
+    gap: var(--bar-gap);
+  }
+  #sets {
+    bottom: calc(100% + var(--bar-gap));
+  }
+  #sets,
+  #record {
+    height: var(--bar-height);
+    min-width: 64%;
+  }
+  #route {
+    height: min(21.4em, var(--key-height) + var(--bar-height) + var(--bar-gap));
+  }
   @container (max-width: 610px) {
     #wallet {
       position: absolute;
@@ -1988,6 +2208,28 @@ dialog[open] {
     }
     .logo {
       height: min(20em, 16cqw);
+    }
+  }
+  @container (max-width: 665px) {
+    #dock {
+      --key-height: min(14em, 8.6cqw);
+      --bar-height: 28px;
+    }
+    #start {
+      width: 100%;
+    }
+    #start b {
+      font-size: min(4.8em, 4cqw);
+    }
+    #route {
+      height: min(19em, 14cqw);
+    }
+    #record {
+      padding-right: 1em;
+    }
+    .slot b,
+    #rail b {
+      padding-inline: 0.28em;
     }
   }
   @container (max-width: 465px) {

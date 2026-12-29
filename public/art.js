@@ -1,3 +1,4 @@
+import { swan, puff, wings } from "./gameData.js";
 // Atlas coordinates shared by the canvas and the lobby.
 const paths = {
   plus: "M12 5v14M5 12h14",
@@ -20,7 +21,13 @@ const paths = {
 };
 export const svg = (name) =>
   `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[name]}" fill="none" stroke="currentColor" stroke-width="${["next", "prev", "go", "pause"].includes(name) ? 4 : 2.7}" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+export const petSprite = (i) =>
+  i === puff.pet
+    ? '<span aria-hidden="true" class="sprite puff"></span>'
+    : sprite(i);
 export function sprite(i, hero = false) {
+  if (hero && i === swan)
+    return '<span aria-hidden="true" class="sprite swan"></span>';
   const n = hero ? 3 : 4,
     rows = hero ? 2 : 4;
   // The tip of the matcha scarf crosses the atlas boundary into cell 1.
@@ -32,9 +39,11 @@ const shapes = [
   '<path fill="#ffad12" d="M14 71 6 22l25 19L49 9l18 32 27-19-8 49z"/><path fill="#ffe242" d="M12 66Q50 59 88 66L87 85Q50 79 13 85Z"/><path fill="#fd4c63" d="m49 30 11 14-11 14-11-14Z"/><circle fill="#fff087" cx="49" cy="10" r="7"/>',
 ];
 export const treasure = (i) =>
-  i < 6
-    ? sprite(i + 6)
-    : `<svg class="sprite" viewBox="0 0 100 100" stroke="#562710" stroke-width="5" stroke-linejoin="round">${shapes[i - 6]}</svg>`;
+  i === wings.gear
+    ? '<span aria-hidden="true" class="sprite wing"></span>'
+    : i < 6
+      ? sprite(i + 6)
+      : `<svg class="sprite" viewBox="0 0 100 100" stroke="#562710" stroke-width="5" stroke-linejoin="round">${shapes[i - 6]}</svg>`;
 export function landscape(i) {
   if (!i)
     return "background-image:var(--village);background-size:cover;background-position:center";
@@ -58,7 +67,17 @@ export function image(name) {
   return loading[name];
 }
 export async function loadArt(onProgress) {
-  const names = ["village", "logo", "heroes", "loot", "worlds", "realms"];
+  const names = [
+    "village",
+    "logo",
+    "heroes",
+    "loot",
+    "worlds",
+    "realms",
+    "swan",
+    "wing",
+    "puff",
+  ];
   let done = 0;
   const loaded = await Promise.all(
     names.map(async (name) => {

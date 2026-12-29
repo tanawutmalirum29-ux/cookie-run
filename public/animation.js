@@ -1,8 +1,8 @@
 import { frames } from "./frames.js";
-import { low } from "./map.js";
+import { low, flying } from "./map.js";
 import { art } from "./art.js";
 
-// Action rows are in the same order across the six 5×6 atlases.
+// Action rows are in the same order across the 5×6 atlases.
 export const RUN = 0,
   JUMP = 1,
   SLIDE = 2,
@@ -11,6 +11,7 @@ export const RUN = 0,
   IDLE = 5;
 export const castFrame = (t) => Math.min(4, Math.floor(t / 0.115));
 export function pose(r) {
+  if (flying(r)) return [CAST, Math.floor((r.t - r.cast) * 9) % 5];
   if (r.t - r.hurt < 0.525) return [HURT, Math.floor((r.t - r.hurt) / 0.105)];
   if (low(r)) {
     const f = Math.floor((r.t - r.slideAt) / 0.085);
@@ -30,7 +31,7 @@ export function pose(r) {
 }
 export function paint(c, n, action, f, size) {
   const [x, y, w, h] = frames[n][action][f];
-  const scale = size / [205, 211, 222, 202, 202, 200][n];
+  const scale = size / [205, 211, 222, 202, 202, 200, 236][n];
   const width = w * scale;
   // Slide clearance is 44 logical pixels. Keep the actual feet on the ground
   // even when a pose is shorter or taller than the neighbouring cells.

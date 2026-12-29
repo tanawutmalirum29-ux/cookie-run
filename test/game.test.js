@@ -165,7 +165,7 @@ import { frames } from "../public/frames.js";
 import { pose, RUN, JUMP, CAST, SLIDE, HURT } from "../public/animation.js";
 import { slide, step } from "../public/map.js";
 import { readFileSync } from "node:fs";
-test("180 distinct source rectangles fit in the corresponding WebP files", () => {
+test("210 distinct source rectangles fit in the corresponding WebP files", () => {
   assert.equal(frames.length, heroes.length);
   for (const [i, sheet] of frames.entries()) {
     const file = readFileSync("public/art/runner" + i + ".webp");
@@ -190,12 +190,17 @@ test("180 distinct source rectangles fit in the corresponding WebP files", () =>
   }
 });
 test("all five animation frames are reachable per action, hit and jump override casting", () => {
-  for (let i = 0; i < 6; i++) {
-    const r = game(i);
+  for (const [i, hero] of heroes.entries()) {
+    const r = createRun({
+      map: 0,
+      team: { hero: i, pet: 0, gear: [] },
+      levels: relics.map(() => 0),
+    });
     r.items = [];
     r.blocks = [];
     const seen = Array.from({ length: 5 }, () => new Set());
-    for (let n = 0; n < Math.ceil(22 / step); n++) {
+    const until = Math.max(22, hero.cd + hero.duration + 0.25);
+    for (let n = 0; n < Math.ceil(until / step); n++) {
       if (n === 120) jump(r);
       if (n === 240) slide(r, true);
       if (n === 360) slide(r, false);

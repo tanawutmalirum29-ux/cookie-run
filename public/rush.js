@@ -1,6 +1,14 @@
 import { portraitFrame, IDLE, CAST, castFrame } from "./animation.js";
 import {
   heroes,
+  swan,
+  puff,
+  swanPair,
+  pairBonus,
+  wings,
+  wingDescription,
+  guardSeconds,
+  bonusNames,
   pets,
   relics,
   sets,
@@ -21,10 +29,20 @@ import {
   money,
   stars,
   power,
+  flying,
+  guarded,
   chainWindow,
 } from "./map.js";
 import { key, load, teamOf, settle } from "./save.js";
-import { svg, sprite, treasure, landscape, loadArt, image } from "./art.js";
+import {
+  svg,
+  sprite,
+  petSprite,
+  treasure,
+  landscape,
+  loadArt,
+  image,
+} from "./art.js";
 import { draw, resetScene, resize } from "./scene.js";
 import { sound, unlock } from "./sound.js";
 
@@ -37,6 +55,20 @@ const compact = (n) => (n >= 1e6 ? shortNumber(n) : fmt(n));
 const motion = matchMedia("(prefers-reduced-motion: reduce)");
 const portrait = matchMedia("(orientation: portrait)");
 const toast = $("toast");
+// WebKit may start a callout on artwork before a button gets a contextmenu.
+// CSS handles the callout, these guards catch selection/drag and mouse menus.
+for (const type of ["contextmenu", "selectstart", "dragstart", "copy", "cut"]) {
+  document.addEventListener(
+    type,
+    (event) => {
+      const target =
+        event.target === document ? document.activeElement : event.target;
+      if (!target.closest?.("input, textarea, [contenteditable=true]"))
+        event.preventDefault();
+    },
+    true,
+  );
+}
 let save,
   storageOK = true,
   offline = "กำลังจัดเก็บไฟล์เกม…",
@@ -69,9 +101,22 @@ function notify(message) {
 dialog.addEventListener("close", () => {
   if (!dialog.open) document.body.append(toast);
 });
-document.addEventListener("pointerdown", () => {
-  if (save.sound) unlock();
-});
+// WebKit restores :focus-visible to the opener even after a tap on Close.
+document.addEventListener(
+  "pointerdown",
+  () => {
+    document.documentElement.classList.add("pointer-input");
+    if (save.sound) unlock();
+  },
+  true,
+);
+document.addEventListener(
+  "keydown",
+  () => {
+    document.documentElement.classList.remove("pointer-input");
+  },
+  true,
+);
 document.addEventListener(
   "click",
   (e) => {
@@ -213,9 +258,9 @@ function home() {
   showWallet();
   showAudio();
   idle(hero);
-  $("buddy").innerHTML = sprite(pet);
+  $("buddy").innerHTML = petSprite(pet);
   $("hero").innerHTML = sprite(hero, true) + "<b>คุกกี้</b>";
-  $("pet").innerHTML = sprite(pet) + "<b>สัตว์เลี้ยง</b>";
+  $("pet").innerHTML = petSprite(pet) + "<b>สัตว์เลี้ยง</b>";
   showGear();
   changeMap(map);
 }
@@ -227,8 +272,16 @@ function showGear() {
       ? `<span class="equipped">${gear.map(treasure).join("")}</span>`
       : svg("plus")) + "<b>สมบัติ</b>";
   $("gear").setAttribute("aria-label", "สมบัติ " + gear.length + " จาก 3 ชิ้น");
+  $("sets").classList.toggle("paired", swanPair(save.team));
   $("sets").innerHTML =
-    svg("switch") + "<b>" + (preset ? "เซ็ต" + preset.name : "จัดเซ็ต") + "</b>";
+    svg("switch") +
+    "<b>" +
+    (swanPair(save.team)
+      ? "คู่หงส์น้ำตาล"
+      : preset
+        ? "เซ็ต" + preset.name
+        : "จัดเซ็ต") +
+    "</b>";
 }
 function changeMap(index) {
   const map = (index + maps.length) % maps.length;
@@ -287,26 +340,51 @@ const action = (id, text, main = false, disabled = false) =>
   `<button data-act="${id}" class="action ${main ? "green" : ""}" ${disabled ? "disabled" : ""}>${text}</button>`;
 const check = (on) => (on ? `<i class="checked">${svg("check")}</i>` : "");
 const teamIcons = (t) =>
-  sprite(t.hero, true) + sprite(t.pet) + t.gear.map(treasure).join("");
+  sprite(t.hero, true) + petSprite(t.pet) + t.gear.map(treasure).join("");
 const line = (a, b) =>
   `<div class="row"><strong>${a}</strong><span>${b}</span></div>`;
+// Keep visual, keyboard and screen reader order identical without changing
+// the saved indices of the other characters or treasures.
+function featuredFirst(items, index) {
+  return [index, ...Array.from(items.keys()).filter((i) => i !== index)];
+}
+function equipPair() {
+  save.team.hero = swan;
+  save.team.pet = puff.pet;
+  close();
+  home();
+}
+function pairAction() {
+  return swanPair(save.team)
+    ? '<b class="pair-active">เปิดโบนัสคู่แล้ว</b>'
+    : action("pair", "ใช้ทั้งคู่", true);
+}
 function choose(k) {
   const hero = k === "hero";
+  const items = hero ? heroes : pets;
+  const highlight = hero ? swan : puff.pet;
   const equipped = (i) =>
     save.team.gear.includes(i) ? value(i, save.levels) : 0;
   panel(
     hero ? "เลือกคุกกี้" : "เลือกสัตว์เลี้ยง",
-    '<div class="grid">' +
-      (hero ? heroes : pets)
-        .map((item, i) => {
+    '<div class="grid roster">' +
+      featuredFirst(items, highlight)
+        .map((i) => {
+          const item = items[i];
           const selected = save.team[k] === i;
-          return `<button class="pick ${selected ? "chosen" : ""}" aria-pressed="${selected}" data-act="pick:${i}">${sprite(i, hero)}<div><strong>${hero ? item.name : item[0]}</strong>
+          const featured = i === highlight;
+          const button = `<button class="pick ${selected ? "chosen" : ""}" aria-pressed="${selected}" data-act="pick:${i}">${hero ? sprite(i, true) : petSprite(i)}<div><strong>${hero ? item.name : item[0]}</strong>
   ${hero ? `<small>♥ ${item.hp + equipped(8)} HP · อัตโนมัติทุก ${item.cd - equipped(5)} วิ</small><b class="ability">${item.skill} · ${item.duration ? item.duration + " วิ" : "ทันที"}</b>` : ""}
   <p>${hero ? item.desc : item[1]}</p></div>${check(selected)}</button>`;
+          return featured
+            ? `<div class="spotlight">${button}<div class="pair-row">${hero ? petSprite(puff.pet) : sprite(swan, true)}<span>${pairBonus}</span>${pairAction()}</div></div>`
+            : button;
         })
         .join("") +
-      "</div>",
+      "</div>" +
+      (hero ? `<p>คุกกี้ทุกตัวอมตะ ${guardSeconds} วิ หลังสกิลจบ</p>` : ""),
     {
+      pair: equipPair,
       pick: (i) => {
         save.team[k] = i;
         close();
@@ -317,26 +395,45 @@ function choose(k) {
 }
 function gearMenu() {
   const gear = save.team.gear;
+  const equipped = gear
+    .map(
+      (i) =>
+        `<button class="unequip" aria-label="ถอด${relics[i][0]}" data-act="remove:${i}">${treasure(i)}${svg("close")}</button>`,
+    )
+    .join("");
+  function remove(i) {
+    if (!gear.includes(i)) return;
+    gear.splice(gear.indexOf(i), 1);
+    showGear();
+    persist();
+    gearMenu();
+  }
   panel(
     "สมบัติ",
-    `<div class="row inventory"><strong>ใส่แล้ว ${gear.length}/3 · แตะซ้ำเพื่อถอด</strong>${coin(save.bank)}</div><div class="grid">` +
-      relics
-        .map(([name, desc, , , unit], i) => {
+    `<div class="row inventory"><strong>ใส่แล้ว ${gear.length}/3</strong><div class="worn">${equipped}</div>${coin(save.bank)}</div><div class="grid inventory-grid">` +
+      featuredFirst(relics, wings.gear)
+        .map((i) => {
+          const [name, desc, , , unit] = relics[i];
           const selected = gear.includes(i),
             lv = save.levels[i],
             cost = price(lv);
-          return `<div class="relic"><button class="pick ${selected ? "chosen" : ""}" aria-pressed="${selected}" data-act="pick:${i}">${treasure(i)}<div><strong>${name}</strong><small>Lv. ${lv + 1}</small><p>${desc} ${value(i, save.levels)}${unit}</p></div>${check(selected)}</button>
+          const base = value(i, save.levels);
+          const details =
+            i === wings.gear ? wingDescription(base) : desc + " " + base + unit;
+          return `<div class="relic${i === wings.gear ? " featured" : ""}"><button class="pick ${selected ? "chosen" : ""}" aria-pressed="${selected}" data-act="pick:${i}">${treasure(i)}<div><strong>${name}</strong><small>Lv. ${lv + 1}</small><p>${details}</p></div>${check(selected)}</button>
   ${cost ? action("up:" + i, "อัปเกรด " + coin(cost), false, save.bank < cost) : "<b>เลเวลสูงสุด</b>"}</div>`;
         })
         .join("") +
       "</div>",
     {
+      remove,
       pick: (i) => {
-        if (gear.includes(i)) gear.splice(gear.indexOf(i), 1);
-        else if (gear.length === 3) {
+        if (gear.includes(i)) return remove(i);
+        if (gear.length === 3) {
           notify("ช่องเต็ม • ถอดสมบัติเดิมก่อน");
           return;
-        } else gear.push(i);
+        }
+        gear.push(i);
         showGear();
         persist();
         gearMenu();
@@ -372,6 +469,7 @@ function teams(position) {
     "จัดเซ็ต",
     `<div class="suggestion"><div style="${landscape(save.map)}"></div><div><strong>${map.name} · ${reason}</strong>
     <p>แนะนำเซ็ต${sets[suggested].name}</p></div></div>
+    <div class="pair-row special">${sprite(swan, true)}${petSprite(puff.pet)}<span>${pairBonus}</span>${pairAction()}</div>
     <div class="grid">` +
       sets
         .map(
@@ -387,6 +485,7 @@ function teams(position) {
         )
         .join(""),
     {
+      pair: equipPair,
       equip: (i) => {
         save.team = teamOf(sets[i]);
         close();
@@ -584,7 +683,9 @@ function help(back) {
     `<div class="help">
  ${line("กระโดด • Space / ↑", "กดซ้ำใกล้จุดสูงสุดเพื่อข้ามเสาสูง")}
  ${line("สไลด์ • ↓", "กดค้างเพื่อลอดป้าย กดกลางอากาศเพื่อลงเร็ว")}
- ${line("สกิลอัตโนมัติ", "ทำงานเองเมื่อเกจเต็ม พักเกมด้วย P หรือ Esc")}
+ ${line("สกิลอัตโนมัติ", "ทำงานเมื่อเกจเต็ม จบสกิลแล้วอมตะ " + guardSeconds + " วิ")}
+ ${line("หงส์น้ำตาล", "ระหว่างบิน กดกระโดดหรือสไลด์ค้างเพื่อบินขึ้น ปล่อยทั้งสองปุ่มเพื่อลง")}
+ ${line("พักเกม", "กดปุ่มพัก หรือใช้ P / Esc")}
  <p>แตะปุ่มบนจอได้ แนะนำแนวนอน วิ่งตามแนวเยลลี่ให้พ้นสิ่งกีดขวาง เลือกทางบนเก็บดาวทำแต้ม หรือทางล่างเก็บเหรียญ</p>
  <h3>จังหวะ Perfect</h3><p>ให้จุดสูงสุดของการกระโดดตรงกับกลางอุปสรรค หรือเริ่มสไลด์ก่อนถึงกลางป้ายไม่เกิน 0.33 วิ รับแต้มและ XP พิเศษ ชนแล้วคอมโบจะเริ่มใหม่</p>
  <h3>ต่อขวดเลือด</h3><p>ขวดเล็ก +12 และขวดใหญ่ +19 HP สลับทุก 6 จังหวะ เก็บห่างกันไม่เกิน 10.5 วิ รับเพิ่มขั้นละ 2 สูงสุด +8 แม่เหล็กไม่ดูดขวด ต้องวิ่งให้ตรงแนวหรืออยู่ในช่วงพุ่ง</p>
@@ -612,6 +713,7 @@ const skillStatus = [
   "แต้ม ×2",
   "ฟื้น HP",
   "ทะลุอุปสรรค",
+  "บินอมตะ",
 ];
 function hud() {
   const r = run,
@@ -650,13 +752,24 @@ function hud() {
     $("skill").firstChild.hidden = casting;
   }
   if (casting) portraitFrame($("cast"), r.team.hero, CAST, castFrame(cast));
+  const guard = guarded(r) && !active;
+  const flight = flying(r);
   $("skill").classList.toggle("active", active);
+  $("skill").classList.toggle("guarded", guard);
+  if ($("controls").classList.contains("flight") !== flight) {
+    $("controls").classList.toggle("flight", flight);
+    text($("jump").querySelector("b"), flight ? "บินขึ้น" : "กระโดด");
+    text($("slide").querySelector("b"), flight ? "บินขึ้น" : "สไลด์");
+    $("slide").querySelector("svg").outerHTML = svg(flight ? "jump" : "slide");
+  }
   text(
     $("timer"),
-    (active ? skillStatus[r.team.hero] : "อัตโนมัติ") +
-      " • " +
-      Math.max(0, Math.ceil(time)) +
-      " วิ",
+    guard
+      ? "อมตะ • " + Math.ceil(r.guardUntil - r.t) + " วิ"
+      : (active ? skillStatus[r.team.hero] : "อัตโนมัติ") +
+          " • " +
+          Math.max(0, Math.ceil(time)) +
+          " วิ",
   );
 }
 let afterTurn;
@@ -737,8 +850,9 @@ function pause() {
     "พักเกม",
     `<div class="run-summary">${sprite(run.team.hero, true)}<div><h3>${run.map.name} · รอบ ${1 + run.laps}</h3><strong>${fmt(run.score)} แต้ม · ${fmt(distance(run))} ม.</strong></div></div>
  ${goals(run)}
- <p>${run.hero.skill} • ${run.hero.desc} ${run.hero.duration ? run.hero.duration + " วิ" : ""}</p>
- <p>${set ? "เซ็ต" + set.name + " • " + set.bonus : "เซ็ตส่วนตัว"}</p>
+ <p>${run.hero.skill} · ${run.hero.duration ? run.hero.duration + " วิ" : "ทันที"} • ${run.hero.desc}</p>
+ <p>${swanPair(run.team) ? pairBonus : set ? "เซ็ต" + set.name + " • " + set.bonus : "เซ็ตส่วนตัว"}</p>
+ ${run.gear[wings.gear] ? line(run.firstWings ? "ปีกรุ้ง" : "ปีกทอง", "อีก " + Math.ceil(run.wingAt - run.t) + " วิ") : ""}
  <div class="buttons">${action("resume", "วิ่งต่อ", true) + action("restart", "เริ่มใหม่") + action("help", "วิธีเล่น") + action("exit", "กลับล็อบบี้")}</div><small>เริ่มใหม่หรือกลับล็อบบี้จะไม่ได้รางวัลรอบนี้</small>`,
     {
       resume,
@@ -775,6 +889,9 @@ function results() {
  <div class="buttons rewards">${coin(money(r) + r.reward)} <span>+${r.xp} XP</span></div>
  ${r.reward ? "<p>รวมโบนัสดาวใหม่ " + r.reward + " เหรียญ</p>" : ""}
  <div class="buttons">${action("retry", "วิ่งอีกครั้ง", true) + action("exit", "จัดทีมใหม่")}</div>
+ ${Object.entries(bonusNames)
+   .map(([k, v]) => (r.bonus[k] ? line(v, fmt(r.bonus[k]) + " แต้ม") : ""))
+   .join("")}
  ${line("คอมโบสูงสุด", r.maxCombo) + line("ต่อขวดสูงสุด", "×" + r.bestChain) + line("Perfect", r.perfect + " ครั้ง") + line("ชน", r.hits + " ครั้ง")}
  <p>${stars(r).every(Boolean) ? "เก็บครบทั้ง 3 ดาวแล้ว!" : r.bestChain < 5 ? "เก็บขวดภายใน 10.5 วิให้ถึง ×5 เพื่อรับดาว" : r.laps === 0 ? "ลองใช้เซ็ตวิ่งมาราธอนเพื่อให้ถึงเส้นชัย" : "ลองใช้เซ็ตทุบสถิติ ทำแต้มให้ถึง " + fmt(r.map.target)}</p>`,
     {
@@ -797,7 +914,7 @@ function frame(now) {
   last = now;
   acc += dt;
   while (acc >= step && !run.ended) {
-    tick(run);
+    tick(run, held.size > 0);
     acc -= step;
   }
   if (save.sound) for (const e of run.events) sound(e.type);
@@ -878,7 +995,6 @@ for (const b of $("controls").children) {
     b.onpointercancel =
     b.onlostpointercapture =
       (e) => release(e.pointerId);
-  b.oncontextmenu = (e) => e.preventDefault();
 }
 $("pause").onclick = pause;
 document.onvisibilitychange = () => {

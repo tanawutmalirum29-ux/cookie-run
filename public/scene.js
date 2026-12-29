@@ -1,7 +1,7 @@
 import { paint, pose, HURT } from "./animation.js";
 import { art } from "./art.js";
-import { power } from "./map.js";
-import { trails } from "./gameData.js";
+import { power, guarded, flying, low } from "./map.js";
+import { trails, puff, guardSeconds } from "./gameData.js";
 
 const canvas = document.querySelector("#field canvas"),
   c = canvas.getContext("2d", { alpha: false });
@@ -462,7 +462,79 @@ const skillColors = [
   "#ffe969",
   "#70dfff",
   "#ca84ff",
+  "#78fff3",
 ];
+// Drops use the simulation's arrival times. Follow the runner even as the
+// player changes altitude, with the last part of each curve converging faster.
+const goldTrail = ["#ffab21", "#fff6b2", "#ffce4b"];
+const rainbowTrail = ["#ff858d", "#ffe78d", "#60fff9", "#c8b4ff"];
+const flightTrail = ["#ff8e98", "#fff4a6", "#88fbd8", "#92dfff", "#d1a2ff"];
+function drops(r, fx) {
+  const dest = floor - r.y - (low(r) ? 19 : 40);
+  for (const d of r.drops) {
+    const u = (r.t - d.start) / d.travel;
+    if (u < 0 || u >= 1) continue;
+    const t = 1 - u * u;
+    const dust = d.kind === "sugar";
+    const angle = d.i * 2.4 + (fx ? u * 1.4 : 0);
+    const x =
+      runner +
+      t *
+        (dust
+          ? (102 + 14 * (d.i % 3)) * Math.cos(angle)
+          : 100 + ((d.i * 163) % 570));
+    const y = dust
+      ? dest + Math.sin(angle) * 85 * t
+      : 6 + (dest - 6) * u + 32 * Math.sin(Math.PI * u);
+    const size = Math.min(1, u * 10, (1 - u) * 6);
+    if (dust) {
+      const z = 9 * size;
+      if (fx) circle(x, y, 1.65 * z, "#99ffff7a");
+      path(
+        [
+          [x, y - z * 1.2],
+          [x + z, y],
+          [x, y + z * 1.2],
+          [x - z, y],
+        ],
+        "#7df6ff",
+        "#346181",
+        2,
+      );
+      sparkle(x - z * 0.12, y - z * 0.23, z, "#fffff4");
+      if (fx) sparkle(x + z, y - z, 4 * size, "#fff8ad");
+    } else {
+      const gold = d.kind === "gold";
+      const w = (gold ? 40 : 47) * size;
+      const frame = art.wing.width / 2;
+      c.save();
+      c.translate(x, y);
+      c.globalAlpha = Math.min(1, Math.max(0, (y - 54) / 36));
+      if (fx) {
+        c.rotate(0.28 * Math.sin(angle * 3));
+        const hues = gold ? goldTrail : rainbowTrail;
+        for (let i = 0; i < hues.length; i++) {
+          c.fillStyle = gradient(-78, 78, hues[i] + "00", hues[i] + "d9");
+          c.fillRect((i - hues.length * 0.5) * 5, -78, 5, 78);
+        }
+        sparkle(14, -24, 7, "#fffbe6");
+      }
+      circle(0, 0, 0.49 * w, gold ? "#ffeb7599" : "#feffffa1");
+      c.drawImage(
+        art.wing,
+        gold ? frame : 0,
+        0,
+        frame,
+        frame,
+        -w / 2,
+        -w / 2,
+        w,
+        w,
+      );
+      c.restore();
+    }
+  }
+}
 function runnerSprite(r, alpha = 1) {
   const [action, f] = pose(r);
   c.save();
@@ -483,6 +555,29 @@ function player(r, fx, color) {
   c.save();
   c.translate(runner, y);
   if (fx) {
+    if (flying(r)) {
+      const bend = r.v * 0.14;
+      const colors = flightTrail;
+      for (let i = 0; i < colors.length; i++) {
+        const start = -44 + i * 6;
+        const g = c.createLinearGradient(-runner, 0, -15, 0);
+        g.addColorStop(0, colors[i] + "00");
+        g.addColorStop(1, colors[i]);
+        c.lineWidth = 6;
+        c.strokeStyle = g;
+        c.beginPath();
+        c.moveTo(-15, start);
+        c.bezierCurveTo(
+          -88,
+          start,
+          -82,
+          start + bend,
+          -runner,
+          start + bend + Math.sin(r.t * 6) * 7,
+        );
+        c.stroke();
+      }
+    }
     for (let i = 0; i < 9; i++) {
       const t = pos(r.t * 2 + i / 9, 1);
       sparkle(
@@ -492,7 +587,7 @@ function player(r, fx, color) {
         trail(i),
       );
     }
-    if (active) {
+    if (active && !flying(r)) {
       const tint = skillColors[a];
       for (let i = 0; i < 8; i++) {
         const t = pos(r.t * 2 + i / 8, 1);
@@ -521,7 +616,24 @@ function player(r, fx, color) {
         }
     }
   }
-  if (r.shield || r.magnet > r.t || active) {
+  if (guarded(r)) {
+    circle(0, -39, 53, "#4aefff3a");
+    c.strokeStyle = "#20729c";
+    c.lineWidth = 5;
+    c.stroke();
+    c.beginPath();
+    c.arc(
+      0,
+      -39,
+      53,
+      -Math.PI / 2,
+      (tau * (r.guardUntil - r.t)) / guardSeconds - Math.PI / 2,
+    );
+    c.lineWidth = 3.6;
+    c.strokeStyle = "#afffff";
+    c.stroke();
+    sparkle(36, -77, 10, "#fffbdc");
+  } else if (r.shield || r.magnet > r.t || active) {
     circle(0, -41, 55, r.shield ? "#58f6ff42" : "#fff5a22c");
     c.strokeStyle = r.shield ? "#53eeff" : active ? skillColors[a] : "#ff645e";
     c.lineWidth = 3;
@@ -539,7 +651,13 @@ function player(r, fx, color) {
   );
   c.restore();
   const petY = floor - 97 + Math.sin(r.t * 5) * 7 - r.y * 0.62;
-  loot(r.team.pet, runner - 77, petY, 49);
+  if (r.team.pet === puff.pet) {
+    c.save();
+    c.translate(runner - 80, petY);
+    c.scale(-1, 1);
+    c.drawImage(art.puff, -26, -26, 52, 52);
+    c.restore();
+  } else loot(r.team.pet, runner - 77, petY, 49);
   if (r.magnet > r.t) loot(6, runner - 103, petY - 17, 26);
 }
 function effects(r, dt, fx) {
@@ -587,6 +705,8 @@ export function draw(r, dt, save, reducedMotion) {
   const fx = save.fx && !reducedMotion;
   sky(r, fx);
   ground(r);
+  // Keep slide and jump cues legible as the wings fall through the course.
+  if (r.drops.length) drops(r, fx);
   for (const o of r.blocks) {
     const x = runner + o.x - r.x;
     if (x > W + 85) break;

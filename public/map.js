@@ -1,10 +1,23 @@
-import { heroes, maps, setIndex, value } from "./gameData.js";
+import {
+  heroes,
+  maps,
+  setIndex,
+  value,
+  guardSeconds,
+  sugar,
+  wings,
+  swanPair,
+  puff,
+  bonusNames,
+} from "./gameData.js";
 
 export const step = 1 / 120;
 const height = { J: 60, W: 56, D: 152, G: 0, S: 44 };
 const width = { J: 52, W: 104, D: 55, G: 128, S: 78 };
 export const low = (r) => r.slide && r.y === 0;
 export const power = (r) => (r.active > r.t ? r.team.hero : -1);
+export const flying = (r) => r.hero.id === "swan" && r.active > r.t;
+export const guarded = (r) => r.guardUntil > r.t;
 export const chainWindow = 10.5;
 export const distance = (r) => Math.floor(r.x / 10);
 export const money = (r) =>
@@ -43,6 +56,11 @@ export function createRun({ map, team, levels }) {
     active: 0,
     ready: hero.cd - gear[5],
     immune: 0,
+    guardUntil: 0,
+    wingAt: gear[wings.gear] ? wings.first : Infinity,
+    firstWings: true,
+    drops: [],
+    bonus: { sugar: 0, rainbow: 0, gold: 0 },
     magnet: 0,
     shield: false,
     revived: false,
@@ -136,7 +154,7 @@ function emit(r, type, text = "", color = "#ffdf54", x = 0, y = r.y + 44) {
   r.events.push({ type, text, color, x, y });
 }
 export function jump(r) {
-  if (r.ended) return;
+  if (r.ended || flying(r)) return;
   if (r.jumps >= (r.gear[4] ? 3 : 2) || r.y > 157) {
     r.buffer = r.t + 0.1;
     return;
@@ -148,6 +166,7 @@ export function jump(r) {
   emit(r, "jump", "", "#fff", 0, r.y);
 }
 export function slide(r, held) {
+  if (flying(r)) return;
   if (held && !r.slide) r.slideAt = r.t;
   r.slide = held;
   if (held && r.y > 0) r.v = Math.min(r.v, -820);
@@ -158,23 +177,86 @@ function heal(r, amount) {
   return Math.round(actual);
 }
 function autoSkill(r) {
+  // Protection starts on the last skill's expiry, including instant heals.
+  if (r.active && r.active <= r.t) {
+    r.guardUntil = r.active + guardSeconds;
+    r.active = 0;
+    if (r.hero.id === "swan") r.v = Math.min(0, r.v);
+  }
   if (r.ended || r.t < r.ready) return;
   r.cast = r.t;
   r.ready = r.t + r.hero.cd - r.gear[5];
   r.active = r.t + r.hero.duration;
   if (r.team.hero === 4) {
+    r.guardUntil = r.t + guardSeconds;
+    r.active = 0;
     if (r.chain) r.until += 5;
     emit(r, "heal", "+" + heal(r, 16) + " HP", "#85ffad");
+  } else if (flying(r)) {
+    r.slide = false;
+    r.buffer = r.slideAt = -1;
+    r.jumps = 0;
+    r.v = 360;
+    shower(
+      r,
+      "sugar",
+      sugar.count,
+      swanPair(r.team) ? sugar.paired : sugar.points,
+      r.hero.duration,
+    );
+    emit(r, "skill", "กดค้างเพื่อบินขึ้น", "#9dfff9");
   } else emit(r, "skill", r.hero.skill);
-  if ([2, 5].includes(r.team.hero)) r.immune = r.active + 0.35;
+}
+// A wave belongs to the run, not to a lap or a frame. Pay each pickup
+// once, when it reaches the runner, even if several arrive in one frame.
+function shower(r, kind, count, base, duration) {
+  const wave = { count, score: 0 };
+  const travel = kind === "sugar" ? 0.78 : 1.05;
+  for (let i = 0; i < count; i++) {
+    const start = r.t + (i / (count - 1)) * (duration - travel - 0.05);
+    r.drops.push({ kind, i, start, travel, base, wave });
+  }
+  r.drops.sort((a, b) => a.start + a.travel - (b.start + b.travel));
+}
+function bonuses(r) {
+  if (r.t >= r.wingAt) {
+    const rainbow = r.firstWings;
+    const kind = rainbow ? "rainbow" : "gold";
+    shower(
+      r,
+      kind,
+      wings[kind],
+      r.gear[wings.gear] * (rainbow ? wings.multiplier : 1),
+      2.4,
+    );
+    r.firstWings = false;
+    r.wingAt += wings.interval;
+  }
+  while (r.drops.length && r.drops[0].start + r.drops[0].travel <= r.t) {
+    const { kind, base, wave } = r.drops.shift();
+    const earned = points(r, base);
+    r.bonus[kind] += earned;
+    wave.score += earned;
+    wave.count--;
+    if (wave.count === 0) {
+      emit(
+        r,
+        "perfect",
+        bonusNames[kind] + " +" + wave.score.toLocaleString("en-US"),
+        kind === "gold" ? "#ffe071" : "#adfff7",
+      );
+    }
+  }
 }
 function points(r, n) {
-  r.score += Math.round(
+  const earned = Math.round(
     n *
       r.map.score *
       (power(r) === 3 ? 2 : 1) *
       (r.set === 1 && r.combo >= 30 ? 1.27 : 1),
   );
+  r.score += earned;
+  return earned;
 }
 function collect(r, o) {
   let k = o.k,
@@ -183,6 +265,10 @@ function collect(r, o) {
   o.done = true;
   r.combo++;
   r.maxCombo = Math.max(r.maxCombo, r.combo);
+  if (p === puff.pet && r.combo % puff.combo === 0) {
+    const amount = heal(r, puff.heal);
+    if (amount) emit(r, "heal", "ปุยเมอแรงก์ +" + amount + " HP", "#9bffda");
+  }
   let score = 10;
   if (k === "h" || k === "H") {
     r.chain = Math.min(5, r.chain + 1);
@@ -251,7 +337,7 @@ function obstacle(r, o) {
   if (power(r) === 2) return avoid(r, o, false, true);
   const hit = o.k === "S" ? !low(r) : r.y <= o.h;
   if (d >= -reach && hit) {
-    if (r.immune > r.t || power(r) === 5) {
+    if (r.immune > r.t || guarded(r) || flying(r) || power(r) === 5) {
       o.done = true;
       return;
     }
@@ -278,23 +364,36 @@ function obstacle(r, o) {
   }
   if (d < -reach) avoid(r, o, o.precise, false);
 }
-export function tick(r) {
+export function tick(r, lifting = false) {
   if (r.ended) return;
   r.t += step;
   autoSkill(r);
   const a = power(r);
   r.x += step * r.speed * (a === 2 ? 1.35 : 1);
-  r.hp -=
+  // Keep the usual energy cost after a skill, but never end the run during
+  // the recovery window. Flight itself suspends energy loss entirely.
+  const drain =
     step *
     (2.15 + 0.021 * r.t + 0.95 * r.laps + 0.035 * r.map.level) *
     (1.54 / r.map.beat);
+  if (!flying(r))
+    r.hp -= guarded(r) ? Math.min(Math.max(0, r.hp - 1), drain) : drain;
   if (r.until < r.t) r.chain = 0;
-  r.v -= r.gravity * step;
-  r.y += r.v * step;
-  if (r.y <= 0) {
-    r.y = r.v = r.jumps = 0;
-    if (r.buffer >= r.t) jump(r);
+  if (flying(r)) {
+    r.v = lifting
+      ? Math.min(300, r.v + 2300 * step)
+      : Math.max(-245, r.v - 1600 * step);
+    r.y = Math.max(18, Math.min(220, r.y + r.v * step));
+    if ((r.y === 18 && r.v < 0) || (r.y === 220 && r.v > 0)) r.v = 0;
+  } else {
+    r.v -= r.gravity * step;
+    r.y += r.v * step;
+    if (r.y <= 0) {
+      r.y = r.v = r.jumps = 0;
+      if (r.buffer >= r.t) jump(r);
+    }
   }
+  if (r.drops.length || r.t >= r.wingAt) bonuses(r);
   for (const o of r.blocks) obstacle(r, o);
   const reach = 44 + r.gear[0] + (r.team.pet === 3 ? 38 : 0);
   for (const o of r.items) {
